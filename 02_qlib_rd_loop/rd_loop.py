@@ -169,12 +169,25 @@ def leakage_scan(expression: str) -> list[str]:
 
 
 def daily_rank_ic(frame: pd.DataFrame, value_col: str, label_col: str = "label") -> pd.Series:
-    def one_day(g: pd.DataFrame) -> float:
-        if len(g) < 10 or g[value_col].nunique() < 2 or g[label_col].nunique() < 2:
-            return np.nan
-        return float(g[value_col].rank().corr(g[label_col].rank()))
-
-    return frame.groupby("datetime", group_keys=False).apply(one_day).dropna()
+    """Vectorized per-date Spearman correlation; equivalent to grouped rank correlations."""
+    use = frame[["datetime", value_col, label_col]].dropna().copy()
+    if use.empty:
+        return pd.Series(dtype=float)
+    grouped = use.groupby("datetime", sort=True)
+    use["_vr"] = grouped[value_col].rank()
+    use["_yr"] = grouped[label_col].rank()
+    grouped = use.groupby("datetime", sort=True)
+    use["_vr"] = use["_vr"] - grouped["_vr"].transform("mean")
+    use["_yr"] = use["_yr"] - grouped["_yr"].transform("mean")
+    use["_num"] = use["_vr"] * use["_yr"]
+    use["_vv"] = use["_vr"] * use["_vr"]
+    use["_yy"] = use["_yr"] * use["_yr"]
+    stats = use.groupby("datetime", sort=True)[["_num", "_vv", "_yy"]].sum()
+    denom = np.sqrt(stats["_vv"] * stats["_yy"])
+    out = stats["_num"] / denom.replace(0, np.nan)
+    counts = use.groupby("datetime").size()
+    out[counts < 10] = np.nan
+    return out.dropna()
 
 
 def rank_ic_metrics(pred: pd.Series, labels: pd.Series) -> dict:
@@ -569,8 +582,17 @@ def fit_expanding_window_models(X: pd.DataFrame, y_z: pd.Series, index: pd.Multi
     if len(core_pos) == 0 or len(tail_pos) == 0:
         core_pos, tail_pos = hist_pos, hist_pos
     models = fit_tabular_models(X.iloc[core_pos], y_z.iloc[core_pos], X.iloc[tail_pos], y_z.iloc[tail_pos])
+    from sklearn.linear_model import Ridge
+
+    ridge_full = Ridge(alpha=10.0, random_state=RANDOM_SEED)
+    ridge_full.fit(
+        np.ascontiguousarray(np.asarray(X.iloc[hist_pos]), dtype=np.float32),
+        np.ascontiguousarray(np.asarray(y_z.iloc[hist_pos]), dtype=np.float32),
+    )
+    models["ridge"] = ridge_full
     meta = {
-        "train_rows": int(len(core_pos)),
+        "lightgbm_train_rows": int(len(core_pos)),
+        "ridge_train_rows": int(len(hist_pos)),
         "early_stop_rows": int(len(tail_pos)),
         "history_end": str(cutoff - pd.Timedelta(days=1))[:10],
         "tail_start": str(tail_start)[:10],
@@ -708,7 +730,7 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
         "",
         "- Data: public adjusted daily OHLCV ingested directly into Qlib binary format; no official Qlib demo dataset.",
         "- Reference architecture: alternating hypothesis/proposal, implementation, validation measurement, audit feedback, and iterative evolution patterned after RD-Agent(Q).",
-        "- Baseline: Qlib `Alpha158` features with CPU tabular LightGBM and Ridge; final validation signals use annual expanding walk-forward refits, then one pre-holdout refit.",
+        "- Baseline: Qlib `Alpha158` features with CPU tabular LightGBM and Ridge; final validation signals use annual expanding walk-forward refits, then one pre-holdout refit after feature selection is frozen.",
         "- Factor evaluation: validation-only cross-sectional RankIC, ICIR, rank turnover, coverage, leakage scan, and maximum Spearman correlation with already accepted factors.",
         "- Locked holdout is evaluated exactly once after model selection, using Qlib `TopkDropoutStrategy` with 10 bps cost on open and close.",
         "",
@@ -894,13 +916,13 @@ def permutation_prune(models: dict, Xv: pd.DataFrame, yv_raw: pd.Series, index_v
     base_pred = prediction_frame(index_v, models["lightgbm"].predict(np.ascontiguousarray(np.asarray(Xv), dtype=np.float32)), "value")
     base = rank_ic_metrics(base_pred, yv_raw)["rank_ic"]
     rows = []
-    Xcopy = Xv.copy()
-    for col in feature_cols:
-        original = Xcopy[col].to_numpy(copy=True)
-        Xcopy.loc[:, col] = original[rng.permutation(len(original))]
-        pred = prediction_frame(index_v, models["lightgbm"].predict(np.ascontiguousarray(np.asarray(Xcopy), dtype=np.float32)), "value")
+    Xarr = np.ascontiguousarray(np.asarray(Xv), dtype=np.float32)
+    for col_idx, col in enumerate(feature_cols):
+        original = Xarr[:, col_idx].copy()
+        Xarr[:, col_idx] = original[rng.permutation(len(original))]
+        pred = prediction_frame(index_v, models["lightgbm"].predict(Xarr), "value")
         ic = rank_ic_metrics(pred, yv_raw)["rank_ic"]
-        Xcopy.loc[:, col] = original
+        Xarr[:, col_idx] = original
         rows.append({"feature": col, "importance": float(base - ic), "base_rank_ic": base, "permuted_rank_ic": ic})
     imp = pd.DataFrame(rows).sort_values("importance", ascending=False)
     positive = imp.loc[imp["importance"] > 0, "feature"].tolist()
