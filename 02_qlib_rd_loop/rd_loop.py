@@ -554,6 +554,59 @@ def evaluate_predictions(index: pd.MultiIndex, preds: pd.DataFrame, y_raw: pd.Se
     return out
 
 
+def fit_expanding_window_models(X: pd.DataFrame, y_z: pd.Series, index: pd.MultiIndex, cutoff: pd.Timestamp) -> tuple[dict, dict]:
+    """Fit Ridge/LightGBM on data strictly before cutoff with an interior temporal tail for early stopping."""
+    dates = index.get_level_values("datetime")
+    hist_pos = np.where((dates >= pd.Timestamp(TRAIN_START)) & (dates < cutoff))[0]
+    if len(hist_pos) < 1000:
+        raise ValueError(f"insufficient training history before {cutoff}: {len(hist_pos)} rows")
+    unique_dates = np.array(sorted(dates[hist_pos].unique()))
+    tail_idx = max(1, int(len(unique_dates) * 0.85))
+    tail_start = pd.Timestamp(unique_dates[min(tail_idx, len(unique_dates) - 1)])
+    hist_dates = dates[hist_pos]
+    core_pos = hist_pos[hist_dates < tail_start]
+    tail_pos = hist_pos[hist_dates >= tail_start]
+    if len(core_pos) == 0 or len(tail_pos) == 0:
+        core_pos, tail_pos = hist_pos, hist_pos
+    models = fit_tabular_models(X.iloc[core_pos], y_z.iloc[core_pos], X.iloc[tail_pos], y_z.iloc[tail_pos])
+    meta = {
+        "train_rows": int(len(core_pos)),
+        "early_stop_rows": int(len(tail_pos)),
+        "history_end": str(cutoff - pd.Timedelta(days=1))[:10],
+        "tail_start": str(tail_start)[:10],
+        "lightgbm_best_iteration": int(getattr(models["lightgbm"], "best_iteration_", 0) or 0),
+    }
+    return models, meta
+
+
+def rolling_validation_predictions(X: pd.DataFrame, y_z: pd.Series, index: pd.MultiIndex, valid_mask: np.ndarray) -> tuple[pd.DataFrame, list[dict]]:
+    """Generate validation predictions with annual expanding-origin refits using only prior data."""
+    valid_pos = np.where(valid_mask)[0]
+    dates = index.get_level_values("datetime")
+    out = pd.DataFrame(np.nan, index=valid_pos, columns=["ridge", "lightgbm", "ensemble"], dtype=np.float32)
+    fit_log = []
+    for year in sorted(set(dates[valid_pos].year)):
+        target_pos = valid_pos[dates[valid_pos].year == year]
+        cutoff = pd.Timestamp(dates[target_pos].min())
+        models, meta = fit_expanding_window_models(X, y_z, index, cutoff)
+        fold = ensemble_predictions(models, X.iloc[target_pos])
+        out.loc[target_pos, :] = fold.to_numpy(dtype=np.float32)
+        meta.update({"prediction_year": int(year), "prediction_rows": int(len(target_pos))})
+        fit_log.append(meta)
+    return out, fit_log
+
+
+def metrics_for_positional_predictions(index: pd.MultiIndex, positions: np.ndarray, preds: pd.DataFrame, y_raw: pd.Series, split: str) -> dict:
+    out = {}
+    split_index = index[positions]
+    split_y = y_raw.iloc[positions]
+    for col in ["ridge", "lightgbm", "ensemble"]:
+        series = prediction_frame(split_index, preds.loc[positions, col].to_numpy(), col)
+        out[col] = rank_ic_metrics(series, split_y)
+    out["split"] = split
+    return out
+
+
 def baseline_alpha158(qlib_dir: Path) -> dict:
     started = time.time()
     alpha, feature_cols = load_alpha158(qlib_dir)
@@ -655,7 +708,7 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
         "",
         "- Data: public adjusted daily OHLCV ingested directly into Qlib binary format; no official Qlib demo dataset.",
         "- Reference architecture: alternating hypothesis/proposal, implementation, validation measurement, audit feedback, and iterative evolution patterned after RD-Agent(Q).",
-        "- Baseline: Qlib `Alpha158` features with CPU tabular LightGBM and Ridge.",
+        "- Baseline: Qlib `Alpha158` features with CPU tabular LightGBM and Ridge; final validation signals use annual expanding walk-forward refits, then one pre-holdout refit.",
         "- Factor evaluation: validation-only cross-sectional RankIC, ICIR, rank turnover, coverage, leakage scan, and maximum Spearman correlation with already accepted factors.",
         "- Locked holdout is evaluated exactly once after model selection, using Qlib `TopkDropoutStrategy` with 10 bps cost on open and close.",
         "",
@@ -930,44 +983,58 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
     pruned_cols, importance = permutation_prune(initial_models, Xv, yv_raw, index_v, parts["feature_cols"])
 
     Xp = X[pruned_cols]
-    models = fit_tabular_models(Xp.iloc[tr], ytr, Xp.iloc[va], yv)
-    preds = ensemble_predictions(models, Xp)
-    pre_orientation = evaluate_predictions(parts["index"], preds, y_raw, "validation", va)
+    valid_positions = np.where(va)[0]
+    rolling_preds, rolling_fit_log = rolling_validation_predictions(Xp, y_z, parts["index"], va)
+    pre_orientation = metrics_for_positional_predictions(parts["index"], valid_positions, rolling_preds, y_raw, "validation")
     raw_ensemble_ic = (pre_orientation.get("ensemble") or {}).get("rank_ic", np.nan)
     ensemble_sign = -1.0 if np.isfinite(raw_ensemble_ic) and raw_ensemble_ic < 0 else 1.0
     if ensemble_sign < 0:
-        preds["ensemble"] = -preds["ensemble"]
-    validation_metrics = evaluate_predictions(parts["index"], preds, y_raw, "validation", va)
+        rolling_preds["ensemble"] = -rolling_preds["ensemble"]
+    validation_metrics = metrics_for_positional_predictions(parts["index"], valid_positions, rolling_preds, y_raw, "validation")
     validation_metrics["ensemble_orientation_sign"] = ensemble_sign
     validation_metrics["pre_orientation_ensemble_rank_ic"] = raw_ensemble_ic
+    validation_metrics["rolling_fit_log"] = rolling_fit_log
 
-    # Freeze model selection before reading holdout rows for evaluation.
+    # Freeze model selection before reading holdout rows for evaluation.  The
+    # production holdout model is then refit once on all pre-holdout history,
+    # using only an interior pre-holdout tail for LightGBM early stopping.
     holdout_positions = np.where(ho)[0]
     holdout_index = parts["index"][ho]
-    holdout_pred_df = preds.loc[holdout_positions].copy()
-    ensemble_signal = prediction_frame(holdout_index, holdout_pred_df["ensemble"].to_numpy(), "ensemble")
+    models, final_fit_meta = fit_expanding_window_models(Xp, y_z, parts["index"], pd.Timestamp(HOLDOUT_START))
+    holdout_fold = ensemble_predictions(models, Xp.iloc[holdout_positions])
+    holdout_pred_df = pd.DataFrame(holdout_fold.to_numpy(), index=holdout_positions, columns=holdout_fold.columns)
+    if ensemble_sign < 0:
+        holdout_pred_df["ensemble"] = -holdout_pred_df["ensemble"]
+    ensemble_signal = prediction_frame(holdout_index, holdout_pred_df.loc[holdout_positions, "ensemble"].to_numpy(), "ensemble")
     holdout_y = y_raw.iloc[holdout_positions]
     holdout_signal_metrics = {
         "ensemble": rank_ic_metrics(ensemble_signal, holdout_y),
-        "ridge": rank_ic_metrics(prediction_frame(holdout_index, holdout_pred_df["ridge"].to_numpy(), "ridge"), holdout_y),
-        "lightgbm": rank_ic_metrics(prediction_frame(holdout_index, holdout_pred_df["lightgbm"].to_numpy(), "lightgbm"), holdout_y),
+        "ridge": rank_ic_metrics(prediction_frame(holdout_index, holdout_pred_df.loc[holdout_positions, "ridge"].to_numpy(), "ridge"), holdout_y),
+        "lightgbm": rank_ic_metrics(prediction_frame(holdout_index, holdout_pred_df.loc[holdout_positions, "lightgbm"].to_numpy(), "lightgbm"), holdout_y),
     }
     backtest_metrics, report = qlib_topk_backtest(ensemble_signal, HOLDOUT_START, HOLDOUT_END)
 
-    # Persist model signals for validation and holdout.  Train predictions are
-    # intentionally omitted so the artifact is explicitly out-of-sample.
-    oos_mask = va | ho
-    oos_positions = np.where(oos_mask)[0]
-    out = pd.DataFrame(
-        {
-            "datetime": parts["index"][oos_mask].get_level_values("datetime"),
-            "instrument": parts["index"][oos_mask].get_level_values("instrument"),
-            "ridge": preds.loc[oos_positions, "ridge"].to_numpy(),
-            "lightgbm": preds.loc[oos_positions, "lightgbm"].to_numpy(),
-            "ensemble": preds.loc[oos_positions, "ensemble"].to_numpy(),
-            "split": np.where(va[oos_mask], "validation", "locked_holdout"),
-        }
-    )
+    # Persist model signals for validation and holdout.  Validation rows come
+    # from annual expanding walk-forward refits; holdout rows come from the
+    # final pre-holdout refit.  Train predictions are intentionally omitted.
+    frames = []
+    for positions, pred_df, split_name in [
+        (valid_positions, rolling_preds, "validation"),
+        (holdout_positions, holdout_pred_df, "locked_holdout"),
+    ]:
+        frames.append(
+            pd.DataFrame(
+                {
+                    "datetime": parts["index"][positions].get_level_values("datetime"),
+                    "instrument": parts["index"][positions].get_level_values("instrument"),
+                    "ridge": pred_df.loc[positions, "ridge"].to_numpy(),
+                    "lightgbm": pred_df.loc[positions, "lightgbm"].to_numpy(),
+                    "ensemble": pred_df.loc[positions, "ensemble"].to_numpy(),
+                    "split": split_name,
+                }
+            )
+        )
+    out = pd.concat(frames, ignore_index=True)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out.to_parquet(SIGNALS_PATH, index=False)
     importance.to_csv(RESULTS_DIR / "permutation_importance.csv", index=False)
@@ -985,6 +1052,8 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
         "backtest": backtest_metrics,
         "signals_path": str(SIGNALS_PATH),
         "lightgbm_best_iteration": int(getattr(models["lightgbm"], "best_iteration_", 0) or 0),
+        "final_fit": final_fit_meta,
+        "training_protocol": "annual expanding walk-forward validation refits plus one final pre-holdout refit",
     }
     append_experiment(final)
     HOLDOUT_LOCK.write_text(
