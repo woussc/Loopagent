@@ -322,7 +322,14 @@ class ResearcherAgent:
             try:
                 params = urllib.parse.urlencode({"search_query": f"all:{query}", "start": 0, "max_results": 3})
                 url = "https://export.arxiv.org/api/query?" + params
-                with urllib.request.urlopen(url, timeout=8) as resp:
+                try:
+                    import certifi
+                    import ssl
+
+                    context = ssl.create_default_context(cafile=certifi.where())
+                except Exception:
+                    context = None
+                with urllib.request.urlopen(url, timeout=8, context=context) as resp:
                     root = ET.fromstring(resp.read())
                 ns = {"a": "http://www.w3.org/2005/Atom"}
                 papers = []
@@ -758,7 +765,7 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
     lines.extend([
         "## Evolution rounds",
         "",
-        "| round | trials | kept | rejected | mean |RankIC| |",
+        "| round | trials | kept | rejected | mean abs RankIC |",
         "|---:|---:|---:|---:|---:|",
     ])
     for r in rounds:
@@ -770,20 +777,47 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
         lines.append(
             f"| `{f.get('name')}` | {f.get('family')} | {m.get('rank_ic', float('nan')):.4f} | {m.get('icir', float('nan')):.4f} | {m.get('turnover', float('nan')):.4f} | {m.get('max_existing_corr', 0):.4f} |"
         )
+    if not kept:
+        trials = [e for e in read_experiments() if e.get("event") == "factor_trial"]
+        ranked = sorted(
+            trials,
+            key=lambda e: abs((e.get("metrics") or {}).get("rank_ic", 0.0)),
+            reverse=True,
+        )[:10]
+        lines.extend([
+            "",
+            "No candidate survived all mandated audit gates; consequently no evolved factor was added to the final model.",
+            "",
+            "### Strongest rejected candidates",
+            "",
+            "| factor | round | RankIC | oriented ICIR | primary rejection |",
+            "|---|---:|---:|---:|---|",
+        ])
+        for row in ranked:
+            m = row.get("metrics") or {}
+            f = row.get("factor") or {}
+            reasons = row.get("rejection_reasons") or []
+            lines.append(
+                f"| `{f.get('name')}` | {row.get('round')} | {m.get('rank_ic', float('nan')):.4f} | {m.get('icir_oriented', float('nan')):.4f} | {reasons[0] if reasons else 'n/a'} |"
+            )
     if final:
         bt = final.get("backtest", {})
         fm = final.get("holdout_signal_metrics", {}).get("ensemble", {})
+        vm = final.get("validation_metrics", {}).get("ensemble", {})
         lines.extend([
             "",
             "## Final model and locked holdout",
             "",
-            f"- Input features after permutation pruning: {final.get('pruned_feature_count')}",
+            f"- Input features after permutation pruning: {final.get('pruned_feature_count')} of {final.get('initial_feature_count')}",
             f"- Kept evolved factors available to the model: {len(final.get('kept_factor_names', []))}",
+            f"- Walk-forward validation ensemble RankIC: {vm.get('rank_ic', float('nan')):.4f}",
             f"- Holdout ensemble RankIC: {fm.get('rank_ic', float('nan')):.4f}",
             f"- Holdout net annualized return: {bt.get('annualized_return_net', float('nan')):.4f}",
+            f"- Holdout net total return: {bt.get('total_return_net', float('nan')):.4f} vs benchmark {bt.get('benchmark_total_return', float('nan')):.4f}",
             f"- Holdout net Sharpe: {bt.get('sharpe_net', float('nan')):.4f}",
             f"- Holdout max drawdown: {bt.get('max_drawdown_net', float('nan')):.4f}",
             f"- Holdout turnover-cost model: open_cost={bt.get('open_cost')}, close_cost={bt.get('close_cost')}",
+            f"- Qlib terminal-step execution: requested end {bt.get('requested_end')}, final simulator step {bt.get('execution_end')} so the terminal interval ends on the requested date.",
         ])
     lines.extend([
         "",

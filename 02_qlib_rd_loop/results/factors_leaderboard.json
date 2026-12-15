@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T16:45:51.037469+00:00",
+  "generated_at": "2026-12-15T16:58:19.394225+00:00",
   "audit_thresholds": {
     "min_abs_rank_ic": 0.02,
     "min_icir": 0.3,
@@ -195,5 +195,223 @@
         "proposal_policy": "Round templates preserve forced exploration across families; family feedback is logged and used by later model combination rather than censoring exploration prematurely."
       }
     }
-  ]
+  ],
+  "baseline": {
+    "event": "alpha158_baseline",
+    "features": 158,
+    "lightgbm_best_iteration": 2,
+    "runtime_seconds": 10.664,
+    "session": "session-2-qlib-rd-loop",
+    "timestamp": "2026-12-15T16:32:54.738589+00:00",
+    "train_rows": 105780,
+    "validation_metrics": {
+      "ensemble": {
+        "ic_days": 732,
+        "ic_mean_daily": 0.01115896190572771,
+        "icir": 0.04600511202176018,
+        "icir_annualized": 0.7303085126834721,
+        "obs": 43920,
+        "rank_ic": 0.01115896190572771
+      },
+      "lightgbm": {
+        "ic_days": 732,
+        "ic_mean_daily": 0.013297928060644984,
+        "icir": 0.062227226860709466,
+        "icir_annualized": 0.9878266023038147,
+        "obs": 43920,
+        "rank_ic": 0.013297928060644984
+      },
+      "ridge": {
+        "ic_days": 732,
+        "ic_mean_daily": 0.00941845009017017,
+        "icir": 0.03889199130442642,
+        "icir_annualized": 0.6173912219015932,
+        "obs": 43920,
+        "rank_ic": 0.00941845009017017
+      },
+      "split": "validation"
+    },
+    "validation_rows": 43920
+  },
+  "final_model": {
+    "pruned_feature_count": 48,
+    "validation_metrics": {
+      "ridge": {
+        "rank_ic": 0.008535255320574123,
+        "ic_mean_daily": 0.008535255320574123,
+        "icir": 0.03734696730139378,
+        "icir_annualized": 0.592864726211694,
+        "ic_days": 732,
+        "obs": 43920
+      },
+      "lightgbm": {
+        "rank_ic": 0.014215524162704907,
+        "ic_mean_daily": 0.014215524162704907,
+        "icir": 0.06254943247284733,
+        "icir_annualized": 0.9929414578282915,
+        "ic_days": 732,
+        "obs": 43920
+      },
+      "ensemble": {
+        "rank_ic": 0.013029291022567587,
+        "ic_mean_daily": 0.013029291022567587,
+        "icir": 0.05565062244070262,
+        "icir_annualized": 0.8834262437042969,
+        "ic_days": 732,
+        "obs": 43920
+      },
+      "split": "validation",
+      "ensemble_orientation_sign": 1.0,
+      "pre_orientation_ensemble_rank_ic": 0.013029291022567587,
+      "rolling_fit_log": [
+        {
+          "lightgbm_train_rows": 89880,
+          "ridge_train_rows": 105780,
+          "early_stop_rows": 15900,
+          "history_end": "2022-01-02",
+          "tail_start": "2020-12-14",
+          "lightgbm_best_iteration": 21,
+          "prediction_year": 2022,
+          "prediction_rows": 15060
+        },
+        {
+          "lightgbm_train_rows": 102660,
+          "ridge_train_rows": 120840,
+          "early_stop_rows": 18180,
+          "history_end": "2023-01-02",
+          "tail_start": "2021-10-19",
+          "lightgbm_best_iteration": 2,
+          "prediction_year": 2023,
+          "prediction_rows": 15000
+        },
+        {
+          "lightgbm_train_rows": 115440,
+          "ridge_train_rows": 135840,
+          "early_stop_rows": 20400,
+          "history_end": "2024-01-01",
+          "tail_start": "2022-08-24",
+          "lightgbm_best_iteration": 15,
+          "prediction_year": 2024,
+          "prediction_rows": 13860
+        }
+      ]
+    },
+    "holdout_signal_metrics": {
+      "ensemble": {
+        "rank_ic": 0.012647051831874047,
+        "ic_mean_daily": 0.012647051831874047,
+        "icir": 0.057508521310248875,
+        "icir_annualized": 0.9129194739238615,
+        "ic_days": 499,
+        "obs": 29940
+      },
+      "ridge": {
+        "rank_ic": 0.013125839424327329,
+        "ic_mean_daily": 0.013125839424327329,
+        "icir": 0.060240326731283614,
+        "icir_annualized": 0.9562855405695176,
+        "ic_days": 499,
+        "obs": 29940
+      },
+      "lightgbm": {
+        "rank_ic": 0.011831803141347923,
+        "ic_mean_daily": 0.011831803141347923,
+        "icir": 0.05752045910272424,
+        "icir_annualized": 0.913108980504419,
+        "ic_days": 499,
+        "obs": 29940
+      }
+    },
+    "backtest": {
+      "annualized_return_net": 0.11143807504470438,
+      "total_return_net": 0.23322466847193124,
+      "sharpe_net": 0.5569963007445051,
+      "sortino_net": 0.7681378396521288,
+      "max_drawdown_net": -0.20833822370413724,
+      "benchmark_total_return": 0.24443590641021729,
+      "mean_daily_cost": 0.0003948755379543804,
+      "total_cost": 0.1974377689771902,
+      "open_cost": 0.001,
+      "close_cost": 0.001,
+      "days": 500,
+      "positions_end": 500,
+      "requested_end": "2026-12-01",
+      "execution_end": "2026-11-30"
+    }
+  },
+  "post_run_publication_refresh": {
+    "timestamp": "2026-12-15T16:59:38.411043+00:00",
+    "notes": [
+      {
+        "query": "cross-sectional stock return factors volume price",
+        "status": "ok",
+        "results": [
+          {
+            "title": "Machine learning approach to stock price crash risk",
+            "url": "http://arxiv.org/abs/2505.16287v1",
+            "published": "2025-05-22T06:33:35Z"
+          },
+          {
+            "title": "Cross-sectional Stock Price Prediction using Deep Learning for Actual Investment Management",
+            "url": "http://arxiv.org/abs/2002.06975v1",
+            "published": "2020-02-17T14:28:42Z"
+          },
+          {
+            "title": "Contextual Quantum Neural Networks for Stock Price Prediction",
+            "url": "http://arxiv.org/abs/2503.01884v2",
+            "published": "2025-02-26T22:39:23Z"
+          }
+        ]
+      },
+      {
+        "query": "realized skewness asset pricing returns",
+        "status": "ok",
+        "results": [
+          {
+            "title": "The Process of price formation and the skewness of asset returns",
+            "url": "http://arxiv.org/abs/physics/0603012v1",
+            "published": "2006-03-02T10:07:02Z"
+          },
+          {
+            "title": "Ethereum as a Relative Asset-Pricing Problem Across Numeraires: Baseline Evidence from Triangular Pricing Consistency",
+            "url": "http://arxiv.org/abs/2611.27989v1",
+            "published": "2026-06-03T18:57:16Z"
+          },
+          {
+            "title": "Housing risk and return: Evidence from a housing asset-pricing model",
+            "url": "http://arxiv.org/abs/1103.5971v1",
+            "published": "2011-03-30T15:55:56Z"
+          }
+        ]
+      },
+      {
+        "query": "Amihud illiquidity momentum reversal",
+        "status": "unavailable",
+        "results": [],
+        "error": "The read operation timed out"
+      },
+      {
+        "query": "overnight intraday returns stock market",
+        "status": "ok",
+        "results": [
+          {
+            "title": "Strikingly Suspicious Overnight and Intraday Returns",
+            "url": "http://arxiv.org/abs/2010.01727v1",
+            "published": "2020-10-05T00:29:55Z"
+          },
+          {
+            "title": "Does Overnight News Explain Overnight Returns?",
+            "url": "http://arxiv.org/abs/2507.04481v1",
+            "published": "2025-07-06T17:37:50Z"
+          },
+          {
+            "title": "World stock market: more sizeable trend reversal likely in February/March 2010",
+            "url": "http://arxiv.org/abs/0909.0418v3",
+            "published": "2009-09-02T13:25:57Z"
+          }
+        ]
+      }
+    ],
+    "successful_queries": 3
+  }
 }
