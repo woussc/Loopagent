@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+03_auditor_skfolio/data/*.parquet
+03_auditor_skfolio/results/*.csv

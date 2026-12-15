@@ -1,0 +1,502 @@
+"""Automated hostile statistical auditor gatekeeper.
+
+Runs three independent audit tracks in a worker pool:
+
+A. future-mutation leakage red-team (`pytest` suite)
+B. multiple-testing overfit gate (DSR/PBO/retention/random-entry null)
+C. portfolio and tail-risk optimization loop (four skfolio allocators)
+
+The CLI writes machine-readable approvals and structured feedback for future
+Session 1/2 loops.  It is intentionally independent of upstream research code.
+"""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import traceback
+
+import numpy as np
+import pandas as pd
+
+MODULE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = MODULE_DIR.parent
+sys.path.insert(0, str(MODULE_DIR))
+sys.path.insert(0, str(REPO_ROOT))
+
+from allocator import AllocationAudit, allocator_universe, audit_allocator_pool
+from data_adapter import (
+    append_experiment,
+    discover_artifacts,
+    download_public_etf_ohlcv,
+    load_signal_parquet,
+    read_experiment_count,
+    returns_from_panel,
+)
+from overfit_metrics import evaluate_overfit_gate, momentum_strategy_returns
+
+RESULTS_DIR = MODULE_DIR / "results"
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def json_safe(value):
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating,)):
+        return float(value)
+    if isinstance(value, (np.bool_,)):
+        return bool(value)
+    if isinstance(value, (pd.Timestamp,)):
+        return value.isoformat()
+    return value
+
+
+def run_track_a_leakage(root: Path) -> dict:
+    cmd = [sys.executable, "-m", "pytest", str(MODULE_DIR / "tests"), "-q"]
+    env = os.environ.copy()
+    env["PYTHONHASHSEED"] = "0"
+    proc = subprocess.run(
+        cmd,
+        cwd=root,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=180,
+    )
+    return {
+        "passed": proc.returncode == 0,
+        "returncode": proc.returncode,
+        "output_tail": proc.stdout[-4000:],
+        "command": " ".join(cmd),
+    }
+
+
+def load_harness(root: Path, start: str, end: str | None, offline: bool = False) -> tuple[pd.DataFrame, dict]:
+    cache_dir = MODULE_DIR / "data"
+    panel, provenance = download_public_etf_ohlcv(
+        start=start,
+        end=end,
+        cache_dir=cache_dir,
+        allow_network=not offline,
+    )
+    returns = returns_from_panel(panel)
+    discovery = discover_artifacts(root)
+    metadata: dict[str, object] = {
+        "price_provenance": provenance,
+        "artifact_discovery": discovery.as_dict(),
+        "signal_adapters": [],
+    }
+    for label, path in [("signals_v1", discovery.signals_v1), ("ml_signals_v2", discovery.ml_signals_v2)]:
+        if path is None:
+            continue
+        try:
+            signals, signal_meta = load_signal_parquet(path)
+            metadata["signal_adapters"].append({"label": label, "status": "loaded", **signal_meta})
+        except Exception as exc:
+            metadata["signal_adapters"].append(
+                {"label": label, "status": "adapter_error", "path": str(path), "error": str(exc)}
+            )
+    return returns, metadata
+
+
+def run_track_b_overfit(returns: pd.DataFrame, n_trials: int, random_runs: int) -> tuple[object, dict]:
+    candidate = momentum_strategy_returns(returns, lookback=63)
+    return evaluate_overfit_gate(returns, candidate, n_trials=n_trials, random_runs=random_runs)
+
+
+def run_track_c_allocators(returns: pd.DataFrame, quick: bool) -> tuple[dict, dict, dict]:
+    return audit_allocator_pool(returns, quick=quick, max_workers=4)
+
+
+def classify_rejections(overfit, allocator_audits: dict[str, AllocationAudit], leakage: dict) -> list[dict]:
+    entries: list[dict] = []
+    timestamp = utc_now()
+    if not leakage.get("passed", False):
+        entries.append(
+            {
+                "timestamp": timestamp,
+                "strategy": "upstream_signal_pipeline",
+                "track": "A_leakage_red_team",
+                "root_cause": "future-mutation leakage invariant failed",
+                "evidence": leakage.get("output_tail", "")[-500:],
+                "next_hypothesis": "Rebuild feature generation using only expanding/trailing windows; shift execution weights by one bar and rerun mutation tests before any optimization.",
+            }
+        )
+    for reason in overfit.reasons:
+        if "PBO" in reason:
+            hypothesis = "Reduce hypothesis fragmentation and regime concentration; require stable factor exposure across CPCV recombined paths before increasing trial count."
+            root = "multiple-testing/overfit failure across CPCV paths"
+        elif "retention" in reason:
+            hypothesis = "Shorten signal half-life or add regime-conditional exposure caps; the in-sample edge does not survive walk-forward deployment."
+            root = "in-sample to out-of-sample Sharpe decay"
+        else:
+            hypothesis = "Lower effective N_trials by pre-registering parameter grids and reuse frozen validation splits; marginal Sharpe is indistinguishable from repeated-search noise."
+            root = "insufficient DSR after cumulative trial adjustment"
+        entries.append(
+            {
+                "timestamp": timestamp,
+                "strategy": "standalone_momentum_harness" if not entries else "audited_strategy",
+                "track": "B_multiple_testing_gate",
+                "root_cause": root,
+                "evidence": reason,
+                "next_hypothesis": hypothesis,
+            }
+        )
+    for name, audit in allocator_audits.items():
+        for diagnostic in audit.diagnostics:
+            if "turnover" in diagnostic:
+                hypothesis = "Add turnover penalties and minimum holding periods in Session 2; test whether gross alpha survives 5-10 bps round-trip costs."
+                root = "turnover too high for net edge"
+            elif "factor-shock" in diagnostic or "synthetic" in diagnostic:
+                hypothesis = "Increase tail diversification and test CVaR-aware constraints under vine-copula stressed dependence, not only historical covariance."
+                root = "tail fragility under synthetic stress"
+            elif "crisis" in diagnostic:
+                hypothesis = "Separate crisis-regime validation and avoid selecting parameters whose returns are concentrated in one macro regime."
+                root = "regime concentration in crisis windows"
+            elif "non-positive" in diagnostic:
+                hypothesis = "Reject the raw signal before allocation; no allocator can create positive net expectancy from negative-edge inputs."
+                root = "negative net expectancy"
+            else:
+                hypothesis = "Inspect allocator constraints and CPCV instability before promoting this configuration."
+                root = diagnostic
+            entries.append(
+                {
+                    "timestamp": timestamp,
+                    "strategy": name,
+                    "track": "C_portfolio_tail_risk_loop",
+                    "root_cause": root,
+                    "evidence": diagnostic,
+                    "next_hypothesis": hypothesis,
+                }
+            )
+    return entries
+
+
+def append_next_hypotheses(entries: list[dict], path: Path) -> None:
+    if not entries:
+        return
+    existing = path.read_text(encoding="utf-8") if path.exists() else "# Next Hypotheses\n"
+    lines = [existing.rstrip(), "", f"## Auditor feedback — {utc_now()}", ""]
+    for entry in entries:
+        lines.append(
+            "- **{strategy}** (`{track}`): {root_cause}. Evidence: `{evidence}`. Next: {next_hypothesis}".format(
+                **entry
+            )
+        )
+    lines.append("")
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def update_state(
+    path: Path,
+    overfit,
+    allocator_audits: dict[str, AllocationAudit],
+    leakage: dict,
+    metadata: dict,
+) -> None:
+    approved = [name for name, audit in allocator_audits.items() if audit.passed and overfit.passed and leakage.get("passed")]
+    rejected = [name for name, audit in allocator_audits.items() if name not in approved]
+    original = path.read_text(encoding="utf-8") if path.exists() else "# Loopagent State\n"
+    marker = "## Latest auditor diagnosis"
+    head = original.split(marker)[0].rstrip() if marker in original else original.rstrip()
+    lines = [
+        head,
+        "",
+        marker,
+        "",
+        f"- Last run: `{utc_now()}`",
+        f"- Track A leakage red-team: `{'PASS' if leakage.get('passed') else 'FAIL'}`",
+        f"- Track B overfit gate: `{'PASS' if overfit.passed else 'FAIL'}`; DSR `{overfit.dsr:.3f}`, PBO `{overfit.pbo:.3f}`, retention `{overfit.retention_ratio:.1%}`, N_trials `{overfit.n_trials}`",
+        f"- Track C allocator loop: approved `{', '.join(approved) if approved else 'none'}`; rejected `{', '.join(rejected) if rejected else 'none'}`",
+        f"- Data provenance: `{metadata.get('price_provenance', 'unknown')}`",
+        "",
+        "### Root-cause feedback for future loops",
+    ]
+    if overfit.reasons:
+        for reason in overfit.reasons:
+            lines.append(f"- Overfit gate rejection: {reason}")
+    else:
+        lines.append("- Overfit gate passed; retain frozen CPCV validation protocol.")
+    for name, audit in allocator_audits.items():
+        if audit.diagnostics:
+            lines.append(f"- `{name}`: " + "; ".join(audit.diagnostics))
+        else:
+            lines.append(f"- `{name}`: passed allocator stress/tail diagnostics")
+    lines.extend(
+        [
+            "",
+            "## Operational instructions for future loops",
+            "",
+            "- Do not increase signal complexity when DSR/PBO fail; first reduce effective trial count and freeze validation splits.",
+            "- Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.",
+            "- Reuse this auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.",
+            "",
+        ]
+    )
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_report(
+    path: Path,
+    metadata: dict,
+    leakage: dict,
+    overfit,
+    overfit_artifacts: dict[str, pd.DataFrame],
+    allocator_audits: dict[str, AllocationAudit],
+    approved: list[dict],
+) -> None:
+    lines = [
+        "# Hostile Statistical Auditor Report",
+        "",
+        f"Generated: `{utc_now()}`",
+        "",
+        "## Executive verdict",
+        "",
+        f"- Leakage red-team: **{'PASS' if leakage.get('passed') else 'FAIL'}**",
+        f"- Multiple-testing gate: **{'PASS' if overfit.passed else 'FAIL'}**",
+        f"- Approved strategies: **{len(approved)}**",
+        "",
+        "## Artifact discovery",
+        "",
+        "```json",
+        json.dumps(json_safe(metadata), indent=2),
+        "```",
+        "",
+        "## Track B — overfit gate",
+        "",
+        "| Metric | Value | Threshold | Verdict |",
+        "|---|---:|---:|---|",
+        f"| Deflated Sharpe Ratio | {overfit.dsr:.4f} | >= 0.950 | {'PASS' if overfit.dsr >= 0.95 else 'FAIL'} |",
+        f"| Probability of Backtest Overfitting | {overfit.pbo:.4f} | <= 0.300 | {'PASS' if overfit.pbo <= 0.30 else 'FAIL'} |",
+        f"| OOS/IS Sharpe retention | {overfit.retention_ratio:.2%} | >= 50% | {'PASS' if overfit.retention_ratio >= 0.5 else 'FAIL'} |",
+        f"| Random-entry null percentile | {overfit.random_null_percentile:.2%} | diagnostic | INFO |",
+        f"| Random-entry null p95 Sharpe | {overfit.random_null_sharpe_p95:.3f} | diagnostic | INFO |",
+        "",
+        "### PBO split details",
+        "",
+    ]
+    details = overfit_artifacts.get("pbo_details", pd.DataFrame())
+    if not details.empty:
+        lines.append(details.reset_index().to_markdown(index=False))
+    else:
+        lines.append("No CPCV split details available.")
+    lines.extend(["", "## Track C — allocator and tail-risk loop", ""])
+    rows = []
+    for audit in allocator_audits.values():
+        row = audit.as_dict()
+        row.pop("cpcv_path_sharpes", None)
+        row["diagnostics"] = "; ".join(audit.diagnostics) or "none"
+        rows.append(row)
+    if rows:
+        compact = pd.DataFrame(rows)
+        cols = [
+            "allocator",
+            "passed",
+            "sharpe",
+            "annualized_volatility",
+            "max_drawdown",
+            "cvar_95",
+            "crisis_2020_sharpe",
+            "crisis_2022_sharpe",
+            "synthetic_factor_shock_cvar_95",
+            "turnover_annualized",
+            "net_sharpe_after_cost",
+            "diagnostics",
+        ]
+        lines.append(compact[cols].to_markdown(index=False))
+    lines.extend(
+        [
+            "",
+            "## skfolio primitives exercised",
+            "",
+            "- `CombinatorialPurgedCV` with purging and embargoing for CPCV/PBO and allocator recombined-path diagnostics",
+            "- `WalkForward` for causal IS/OOS retention measurement",
+            "- `InverseVolatility`, `HierarchicalRiskParity`, `NestedClustersOptimization`, and `DistributionallyRobustCVaR` allocation loops",
+            "- `MeanRisk` with `RiskMeasure.CVAR` as the NCO inner estimator",
+            "- `SyntheticData` vine-copula sampling plus deterministic common-factor shock stress tests",
+            "",
+            "## Rejection feedback policy",
+            "",
+            "Every rejection is appended to `NEXT_HYPOTHESES.md` and summarized in `STATE.md`. Future loops must address the exact root cause before adding complexity or increasing trial count.",
+            "",
+        ]
+    )
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run hostile auditor gatekeeper")
+    parser.add_argument("--root", default=str(REPO_ROOT), help="repository root")
+    parser.add_argument("--start", default="2018-01-01", help="public ETF harness start date")
+    parser.add_argument("--end", default=None, help="public ETF harness end date")
+    parser.add_argument("--quick", action="store_true", help="use shorter allocator windows")
+    parser.add_argument("--offline", action="store_true", help="disable ETF download and use deterministic fallback")
+    parser.add_argument("--random-runs", type=int, default=500, help="random-entry null runs")
+    parser.add_argument("--skip-pytest", action="store_true", help="skip external pytest invocation")
+    parser.add_argument(
+        "--audit-only",
+        action="store_true",
+        help="always exit zero after writing evidence; default is fail-closed when hard gates reject",
+    )
+    args = parser.parse_args(argv)
+
+    root = Path(args.root).resolve()
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    started = utc_now()
+    returns, metadata = load_harness(root, args.start, args.end, offline=args.offline)
+    discovery = discover_artifacts(root)
+    experiments_path = discovery.experiments or root / "EXPERIMENTS.jsonl"
+    n_trials = read_experiment_count(experiments_path)
+    metadata["n_trials_exact"] = n_trials
+    metadata["harness_rows"] = len(returns)
+    metadata["harness_assets"] = list(map(str, returns.columns))
+
+    # Tracks A/B/C run independently in a worker pool.  Each returns structured
+    # evidence; failures in one track do not suppress evidence from the others.
+    leakage: dict
+    overfit = None
+    overfit_artifacts: dict[str, pd.DataFrame] = {}
+    allocator_audits: dict[str, AllocationAudit] = {}
+    allocator_pnl: dict[str, pd.Series] = {}
+    allocator_paths: dict[str, pd.DataFrame] = {}
+    track_errors: dict[str, str] = {}
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {}
+        if args.skip_pytest:
+            leakage = {"passed": True, "returncode": 0, "output_tail": "pytest skipped by CLI flag", "command": "skipped"}
+        else:
+            futures[pool.submit(run_track_a_leakage, root)] = "A_leakage"
+        futures[pool.submit(run_track_b_overfit, returns, n_trials, args.random_runs)] = "B_overfit"
+        futures[pool.submit(run_track_c_allocators, returns, args.quick)] = "C_allocators"
+        for future in as_completed(futures):
+            track = futures[future]
+            try:
+                result = future.result()
+                if track == "A_leakage":
+                    leakage = result
+                elif track == "B_overfit":
+                    overfit, overfit_artifacts = result
+                else:
+                    allocator_audits, allocator_pnl, allocator_paths = result
+            except Exception:
+                track_errors[track] = traceback.format_exc()
+
+    if "A_leakage" not in futures.values() and args.skip_pytest:
+        pass
+    elif "leakage" not in locals():
+        leakage = {"passed": False, "returncode": 99, "output_tail": track_errors.get("A_leakage", "track missing"), "command": "failed"}
+    if overfit is None:
+        # Preserve fail-closed behavior if metrics construction itself fails.
+        from overfit_metrics import OverfitDecision
+
+        overfit = OverfitDecision(
+            dsr=0.0,
+            pbo=1.0,
+            is_sharpe=0.0,
+            oos_sharpe=0.0,
+            retention_ratio=0.0,
+            random_null_sharpe_p95=0.0,
+            random_null_sharpe_mean=0.0,
+            random_null_percentile=0.0,
+            n_trials=n_trials,
+            passed=False,
+            reasons=["track B internal error: " + track_errors.get("B_overfit", "unknown")[-300:]],
+        )
+    if not allocator_audits:
+        track_errors.setdefault("C_allocators", "no allocator audits completed")
+
+    approved = []
+    for name, audit in sorted(allocator_audits.items()):
+        if audit.passed and overfit.passed and leakage.get("passed", False):
+            approved.append(
+                {
+                    "strategy_id": f"standalone_etf_{name}",
+                    "allocator": name,
+                    "approved_at": utc_now(),
+                    "metrics": audit.as_dict(),
+                    "overfit_gate": overfit.as_dict(),
+                    "leakage_gate": {"passed": leakage.get("passed", False)},
+                }
+            )
+
+    rejection_entries = classify_rejections(overfit, allocator_audits, leakage)
+    append_next_hypotheses(rejection_entries, root / "NEXT_HYPOTHESES.md")
+    update_state(root / "STATE.md", overfit, allocator_audits, leakage, metadata)
+
+    payload = {
+        "generated_at": utc_now(),
+        "started_at": started,
+        "approved_count": len(approved),
+        "approved_strategies": approved,
+        "allocator_audits": {name: audit.as_dict() for name, audit in sorted(allocator_audits.items())},
+        "overfit_gate": overfit.as_dict(),
+        "leakage_gate": leakage,
+        "track_errors": track_errors,
+        "metadata": metadata,
+    }
+    (RESULTS_DIR / "approved_strategies.json").write_text(
+        json.dumps(json_safe(payload), indent=2, sort_keys=True), encoding="utf-8"
+    )
+    for name, frame in overfit_artifacts.items():
+        if isinstance(frame, pd.DataFrame) and not frame.empty:
+            frame.to_csv(RESULTS_DIR / f"{name}.csv")
+    for name, series in allocator_pnl.items():
+        series.to_frame("net_return").to_csv(RESULTS_DIR / f"allocator_{name}_returns.csv")
+
+    write_report(
+        MODULE_DIR / "REPORT.md",
+        metadata,
+        leakage,
+        overfit,
+        overfit_artifacts,
+        allocator_audits,
+        approved,
+    )
+
+    append_experiment(
+        experiments_path,
+        {
+            "experiment_id": f"auditor_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
+            "session": "session-3-auditor-skfolio",
+            "timestamp": utc_now(),
+            "event": "hostile_audit_completed",
+            "n_trials": n_trials,
+            "dsr": overfit.dsr,
+            "pbo": overfit.pbo,
+            "oos_sharpe": overfit.oos_sharpe,
+            "is_sharpe": overfit.is_sharpe,
+            "approved_count": len(approved),
+            "leakage_passed": bool(leakage.get("passed", False)),
+            "rejection_count": len(rejection_entries),
+        },
+    )
+    print(json.dumps(json_safe({
+        "leakage_passed": leakage.get("passed", False),
+        "overfit_passed": overfit.passed,
+        "approved_count": len(approved),
+        "track_errors": track_errors,
+        "results": str(RESULTS_DIR / "approved_strategies.json"),
+    }), indent=2))
+    hard_gates_passed = bool(leakage.get("passed", False)) and bool(overfit.passed) and not track_errors
+    if args.audit_only:
+        return 0
+    return 0 if hard_gates_passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -17,3 +17,5 @@ python -m pip install -r requirements.txt
 python -m pytest 03_auditor_skfolio/tests -q
 python 03_auditor_skfolio/gatekeeper_cli.py --quick
 ```
+
+The gatekeeper is fail-closed by default: it exits non-zero when a hard gate rejects the audited strategy, after writing all evidence artifacts. Use `--audit-only` when generating diagnostics without enforcing the gate.
