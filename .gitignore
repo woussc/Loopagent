@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+02_qlib_rd_loop/data/
+02_qlib_rd_loop/scratch/
+02_qlib_rd_loop/results/HOLDOUT_LOCK
+.DS_Store
