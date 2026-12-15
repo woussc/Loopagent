@@ -56,7 +56,11 @@ def discover_artifacts(root: str | Path) -> ArtifactDiscovery:
         # be materialized most recently; ties fall back to recency.
         experiments = max(
             experiment_candidates,
-            key=lambda p: (read_experiment_count(p), p.stat().st_mtime),
+            key=lambda p: (
+                parameterized_experiment_count(p),
+                read_experiment_count(p),
+                p.stat().st_mtime,
+            ),
         )
     return ArtifactDiscovery(
         root=root_path,
@@ -148,6 +152,27 @@ def read_experiment_count(path: str | Path | None) -> int:
     return explicit if explicit > 0 else research_rows
 
 
+def parameterized_experiment_count(path: str | Path | None) -> int:
+    """Count rows carrying concrete trial parameters.
+
+    This is used only to choose among competing EXPERIMENTS.jsonl files.  The
+    auditor's own summary rows may copy cumulative `n_trials`, but they do not
+    contain enough information to reconstruct the research search space.
+    """
+    if path is None or not Path(path).exists():
+        return 0
+    count = 0
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload.get("params"), dict) and payload["params"]:
+                count += 1
+    return count
+
+
 def read_experiment_rows(path: str | Path | None) -> list[dict]:
     if path is None or not Path(path).exists():
         return []
@@ -175,11 +200,17 @@ def experiment_file_candidates(root: str | Path) -> list[Path]:
 def max_experiment_count(paths: list[str | Path]) -> tuple[int, Path | None]:
     best_count = 0
     best_path: Path | None = None
+    best_key = (-1, -1, "")
     for candidate in paths:
-        count = read_experiment_count(candidate)
-        if count > best_count:
+        path = Path(candidate)
+        count = read_experiment_count(path)
+        # Prefer logs that can actually reconstruct trials; bookkeeping files can
+        # copy cumulative counts and otherwise tie on recency.
+        key = (parameterized_experiment_count(path), count, str(path))
+        if key > best_key:
+            best_key = key
             best_count = count
-            best_path = Path(candidate)
+            best_path = path
     return best_count, best_path
 
 
