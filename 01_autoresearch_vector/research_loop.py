@@ -272,7 +272,7 @@ def rejection_reasons(trial: dict, best_val: float) -> list[str]:
         reasons.append(f"validation Sharpe {val:.3f} did not improve incumbent {best_val:.3f}")
     if not ev["stability"]["pass"]:
         reasons.append(f"parameter-neighbor Sharpe drop {ev['stability']['worst_sharpe_drop']:.1%} exceeds 40%")
-    return reasons or ["unknown rejection"]
+    return reasons
 
 
 def write_parquet_signals(signals: pd.DataFrame) -> Path:
