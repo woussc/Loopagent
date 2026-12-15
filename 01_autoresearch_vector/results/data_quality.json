@@ -1,0 +1,88 @@
+{
+  "BTC-USD": {
+    "cache": "hit",
+    "rows_out": 4370
+  },
+  "DIA": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "DOGE-USD": {
+    "cache": "hit",
+    "rows_out": 3310
+  },
+  "EEM": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "EFA": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "ETH-USD": {
+    "cache": "hit",
+    "rows_out": 3310
+  },
+  "GLD": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "HYG": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "IEF": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "IWM": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "LQD": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "QQQ": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "SLV": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "SOL-USD": {
+    "cache": "hit",
+    "rows_out": 2427
+  },
+  "SPY": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "TLT": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "XLE": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "XLF": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "XLK": {
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "XRP-USD": {
+    "cache": "hit",
+    "rows_out": 3310
+  },
+  "panel": {
+    "columns": 20,
+    "first_date": "2015-01-02",
+    "last_date": "2026-12-01",
+    "rows": 2996
+  }
+}
