@@ -1,0 +1,54 @@
+name: loop-watchdog
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 13 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run full test suite including leakage guards
+        run: python -m pytest -q
+
+      - name: Verify experiment ledger integrity
+        run: python orchestrator/verify_experiments.py EXPERIMENTS.jsonl | tee orchestrator/last_verify.json
+
+      - name: Clean stale temporary artifacts
+        run: python orchestrator/cleanup_artifacts.py --root . --max-age-days 7
+
+
+      - name: Trigger next clean-context Devin session on weekly run
+        if: github.event_name == 'schedule'
+        env:
+          DEVIN_API_KEY: ${{ secrets.DEVIN_API_KEY }}
+          DEVIN_ORG_ID: ${{ vars.DEVIN_ORG_ID }}
+        run: |
+          if [ -n "$DEVIN_API_KEY" ] && [ -n "$DEVIN_ORG_ID" ]; then
+            python orchestrator/spawn_next_session.py --execute --spawn-if-met
+          else
+            echo "DEVIN_API_KEY or DEVIN_ORG_ID not configured; orchestrator remains in ready-to-enable mode."
+          fi
+
+      - name: Post health summary
+        if: always()
+        run: python orchestrator/health_summary.py --root .

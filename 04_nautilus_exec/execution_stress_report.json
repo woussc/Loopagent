@@ -1,0 +1,260 @@
+{
+  "metadata": {
+    "approved_strategy_count": 1,
+    "data_hash": "9ca16e4d537daa69e7436cf24feccb7e8fac98a0486756334d5dc4437af7efce",
+    "deterministic_seed": 734,
+    "generated_utc": "2026-12-15T16:31:22.620917+00:00",
+    "nautilus_trader_version": "2.0.0rc11",
+    "paper_only": true,
+    "python_version": "3.13.12",
+    "rows": 120,
+    "strategy": "fallback_vol_targeted_momentum",
+    "strategy_source": "fallback_vol_targeted_momentum"
+  },
+  "stress_cases": {
+    "0_tick_baseline": {
+      "best": {
+        "case": "0_tick_baseline",
+        "commissions": 50.33,
+        "dead_band": 0.06,
+        "ending_equity": 104390.96,
+        "engine_total_events": 96,
+        "event_sharpe": 2.2049234546241356,
+        "fills": 48,
+        "iterations": 120,
+        "orders": 48,
+        "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_0_tick_baseline_103.jsonl",
+        "sharpe_decay": 0.46159792382277054,
+        "total_return": 0.043909600000000104,
+        "turnover_fraction_starting_cash": 5.0375524,
+        "turnover_notional": 503755.24
+      },
+      "description": "No slippage beyond the zero-spread close, base fees, immediate fill",
+      "iterations": [
+        {
+          "case": "0_tick_baseline",
+          "commissions": 47.53,
+          "dead_band": 0.0,
+          "ending_equity": 104383.23,
+          "engine_total_events": 40,
+          "event_sharpe": 2.1497460329049747,
+          "fills": 20,
+          "iterations": 120,
+          "orders": 20,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_0_tick_baseline_101.jsonl",
+          "sharpe_decay": 0.5167753455419315,
+          "total_return": 0.043832300000000046,
+          "turnover_fraction_starting_cash": 4.7546985,
+          "turnover_notional": 475469.85
+        },
+        {
+          "case": "0_tick_baseline",
+          "commissions": 51.58,
+          "dead_band": 0.03,
+          "ending_equity": 104315.62999999999,
+          "engine_total_events": 96,
+          "event_sharpe": 2.145317954233329,
+          "fills": 48,
+          "iterations": 120,
+          "orders": 48,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_0_tick_baseline_102.jsonl",
+          "sharpe_decay": 0.521203424213577,
+          "total_return": 0.043156299999999925,
+          "turnover_fraction_starting_cash": 5.1635843,
+          "turnover_notional": 516358.43
+        },
+        {
+          "case": "0_tick_baseline",
+          "commissions": 50.33,
+          "dead_band": 0.06,
+          "ending_equity": 104390.96,
+          "engine_total_events": 96,
+          "event_sharpe": 2.2049234546241356,
+          "fills": 48,
+          "iterations": 120,
+          "orders": 48,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_0_tick_baseline_103.jsonl",
+          "sharpe_decay": 0.46159792382277054,
+          "total_return": 0.043909600000000104,
+          "turnover_fraction_starting_cash": 5.0375524,
+          "turnover_notional": 503755.24
+        }
+      ],
+      "stress": {
+        "description": "No slippage beyond the zero-spread close, base fees, immediate fill",
+        "fee_multiplier": 1.0,
+        "latency_bars": 0,
+        "name": "0_tick_baseline",
+        "slippage_ticks": 0
+      }
+    },
+    "1_tick_beyond_spread": {
+      "best": {
+        "case": "1_tick_beyond_spread",
+        "commissions": 50.32,
+        "dead_band": 0.06,
+        "ending_equity": 104341.28,
+        "engine_total_events": 96,
+        "event_sharpe": 2.182630300471024,
+        "fills": 48,
+        "iterations": 120,
+        "orders": 48,
+        "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_1_tick_beyond_spread_106.jsonl",
+        "sharpe_decay": 0.48389107797588204,
+        "total_return": 0.04341280000000003,
+        "turnover_fraction_starting_cash": 5.0355184,
+        "turnover_notional": 503551.84
+      },
+      "description": "One tick beyond spread, base fees, immediate fill",
+      "iterations": [
+        {
+          "case": "1_tick_beyond_spread",
+          "commissions": 47.449999999999996,
+          "dead_band": 0.0,
+          "ending_equity": 104336.95,
+          "engine_total_events": 32,
+          "event_sharpe": 2.129951059924481,
+          "fills": 15,
+          "iterations": 120,
+          "orders": 16,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_1_tick_beyond_spread_104.jsonl",
+          "sharpe_decay": 0.5365703185224251,
+          "total_return": 0.04336950000000006,
+          "turnover_fraction_starting_cash": 4.7469734,
+          "turnover_notional": 474697.34
+        },
+        {
+          "case": "1_tick_beyond_spread",
+          "commissions": 51.559999999999995,
+          "dead_band": 0.03,
+          "ending_equity": 104263.37999999999,
+          "engine_total_events": 100,
+          "event_sharpe": 2.122840319044616,
+          "fills": 50,
+          "iterations": 120,
+          "orders": 50,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_1_tick_beyond_spread_105.jsonl",
+          "sharpe_decay": 0.5436810594022901,
+          "total_return": 0.042633799999999944,
+          "turnover_fraction_starting_cash": 5.1594965,
+          "turnover_notional": 515949.65
+        },
+        {
+          "case": "1_tick_beyond_spread",
+          "commissions": 50.32,
+          "dead_band": 0.06,
+          "ending_equity": 104341.28,
+          "engine_total_events": 96,
+          "event_sharpe": 2.182630300471024,
+          "fills": 48,
+          "iterations": 120,
+          "orders": 48,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_1_tick_beyond_spread_106.jsonl",
+          "sharpe_decay": 0.48389107797588204,
+          "total_return": 0.04341280000000003,
+          "turnover_fraction_starting_cash": 5.0355184,
+          "turnover_notional": 503551.84
+        }
+      ],
+      "stress": {
+        "description": "One tick beyond spread, base fees, immediate fill",
+        "fee_multiplier": 1.0,
+        "latency_bars": 0,
+        "name": "1_tick_beyond_spread",
+        "slippage_ticks": 1
+      }
+    },
+    "2_tick_delayed_2x_fee": {
+      "best": {
+        "case": "2_tick_delayed_2x_fee",
+        "commissions": 100.61,
+        "dead_band": 0.06,
+        "ending_equity": 104243.36,
+        "engine_total_events": 96,
+        "event_sharpe": 2.1392619288187005,
+        "fills": 48,
+        "iterations": 120,
+        "orders": 48,
+        "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_2_tick_delayed_2x_fee_109.jsonl",
+        "sharpe_decay": 0.5272594496282057,
+        "total_return": 0.04243360000000007,
+        "turnover_fraction_starting_cash": 5.0323313,
+        "turnover_notional": 503233.13
+      },
+      "description": "Two ticks beyond spread, 2x fees, one-bar delayed insert",
+      "iterations": [
+        {
+          "case": "2_tick_delayed_2x_fee",
+          "commissions": 95.03999999999999,
+          "dead_band": 0.0,
+          "ending_equity": 104241.49,
+          "engine_total_events": 46,
+          "event_sharpe": 2.0886939782138523,
+          "fills": 23,
+          "iterations": 120,
+          "orders": 23,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_2_tick_delayed_2x_fee_107.jsonl",
+          "sharpe_decay": 0.5778274002330539,
+          "total_return": 0.04241490000000003,
+          "turnover_fraction_starting_cash": 4.7535181,
+          "turnover_notional": 475351.81
+        },
+        {
+          "case": "2_tick_delayed_2x_fee",
+          "commissions": 103.11,
+          "dead_band": 0.03,
+          "ending_equity": 104165.52,
+          "engine_total_events": 100,
+          "event_sharpe": 2.078888809405164,
+          "fills": 50,
+          "iterations": 120,
+          "orders": 50,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_2_tick_delayed_2x_fee_108.jsonl",
+          "sharpe_decay": 0.5876325690417423,
+          "total_return": 0.041655200000000114,
+          "turnover_fraction_starting_cash": 5.1563823,
+          "turnover_notional": 515638.23
+        },
+        {
+          "case": "2_tick_delayed_2x_fee",
+          "commissions": 100.61,
+          "dead_band": 0.06,
+          "ending_equity": 104243.36,
+          "engine_total_events": 96,
+          "event_sharpe": 2.1392619288187005,
+          "fills": 48,
+          "iterations": 120,
+          "orders": 48,
+          "risk_audit_path": "04_nautilus_exec\\artifacts\\risk_audits\\risk_audit_2_tick_delayed_2x_fee_109.jsonl",
+          "sharpe_decay": 0.5272594496282057,
+          "total_return": 0.04243360000000007,
+          "turnover_fraction_starting_cash": 5.0323313,
+          "turnover_notional": 503233.13
+        }
+      ],
+      "stress": {
+        "description": "Two ticks beyond spread, 2x fees, one-bar delayed insert",
+        "fee_multiplier": 2.0,
+        "latency_bars": 1,
+        "name": "2_tick_delayed_2x_fee",
+        "slippage_ticks": 2
+      }
+    }
+  },
+  "summary": {
+    "best_dead_band_by_case": {
+      "0_tick_baseline": 0.06,
+      "1_tick_beyond_spread": 0.06,
+      "2_tick_delayed_2x_fee": 0.06
+    },
+    "best_sharpe": 2.2049234546241356,
+    "max_sharpe_decay": 0.5876325690417423,
+    "min_sharpe_decay": 0.46159792382277054,
+    "pbo": 0.0
+  },
+  "vectorized_reference": {
+    "sharpe": 2.666521378446906,
+    "total_return": 0.05446554629128353,
+    "turnover": 4.75
+  }
+}
