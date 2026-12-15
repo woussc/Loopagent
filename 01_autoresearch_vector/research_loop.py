@@ -385,6 +385,11 @@ def resume_incumbent(rows: list[dict], data: dict[str, pd.DataFrame]) -> dict | 
 
 
 def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
+    if (RESULTS_DIR / "final_evaluation.json").exists():
+        raise RuntimeError(
+            "round v1 is finalized and its locked holdout is consumed; "
+            "start a new research round instead of appending trials"
+        )
     os.environ.setdefault("NUMBA_DISABLE_JIT", "0")
     data = evaluator.data_loader.load_universe_panel(
         start=evaluator.IS_START, end=evaluator.VAL_END, refresh=refresh
