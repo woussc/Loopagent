@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import multiprocessing as mp
 import os
@@ -254,7 +255,8 @@ def experiment_row(
         "failure_reason": failure_reason,
         "params": trial["params"],
         "stability_worst_drop": None,
-        "commit": commit_before,
+        "base_commit": commit_before,
+        "candidate_sha256": hashlib.sha256(trial["source"].encode("utf-8")).hexdigest(),
     }
     if trial.get("evaluation"):
         ev = trial["evaluation"]
@@ -428,8 +430,6 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
                 restore_candidate()
 
             rows.append(experiment_row(trial_index, trial, status, failure_reason, commit_before))
-            if status != "keep":
-                append_experiment(rows[-1])
             checkpoint = ""
             if (trial_index + 1) % 5 == 0 or trial_index + 1 == iterations:
                 checkpoint = (
@@ -438,24 +438,22 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
                     f"dominant failures: {'; '.join(summarize_failures(rows))}."
                 )
             write_state(best, rows, checkpoint)
+            append_experiment(rows[-1])
 
             if status == "keep":
-                candidate_commit = commit_paths(
-                    ["01_autoresearch_vector/strategy_candidate.py"],
+                commit_paths(
+                    [
+                        "01_autoresearch_vector/strategy_candidate.py",
+                        "STATE.md",
+                        "EXPERIMENTS.jsonl",
+                    ],
                     f"Keep autoresearch trial {trial_index + 1}: validation Sharpe {ev['validation']['Sharpe']:.3f}",
                 )
-                rows[-1]["commit"] = candidate_commit
-                append_experiment(rows[-1])
-                commit = commit_paths(
-                    ["STATE.md", "EXPERIMENTS.jsonl"],
-                    f"Log autoresearch trial {trial_index + 1} evidence",
-                )
             else:
-                commit = commit_paths(
+                commit_paths(
                     ["STATE.md", "EXPERIMENTS.jsonl"],
                     f"Log discarded autoresearch trial {trial_index + 1}",
                 )
-                rows[-1]["commit"] = commit
             completed = trial_index + 1
 
             if (trial_index + 1) % 5 == 0:
