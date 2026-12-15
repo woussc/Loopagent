@@ -12,14 +12,14 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'exploit best trial v1-trial-021 with Gaussian neighborhood mutation'
+HYPOTHESIS = 'exploit best trial v1-trial-023 with Gaussian neighborhood mutation'
 PARAMS = {'carry_lookback': 141,
  'max_gross': 1.0,
  'max_weight': 0.18125440023681755,
- 'min_score': 0.0,
+ 'min_score': -0.15,
  'mom_lookback': 86,
  'regime_strength': 0.65,
- 'regime_vol_cap': 0.27172278596001914,
+ 'regime_vol_cap': 0.3007260532816871,
  'regime_window': 169,
  'rev_lookback': 4,
  'smooth_span': 5,

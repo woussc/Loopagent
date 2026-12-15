@@ -2,13 +2,13 @@
 
 ## Current best metrics
 
-- Best experiment: `v1-trial-023` — exploit best trial v1-trial-021 with Gaussian neighborhood mutation
-- IS Sharpe: 1.169
+- Best experiment: `v1-trial-025` — exploit best trial v1-trial-023 with Gaussian neighborhood mutation
+- IS Sharpe: 1.171
 - Validation Sharpe: 1.625
 - Validation MaxDD: -5.90%
 - Validation annual one-way turnover: 20.23x
-- Trials completed in Session 1 vector loop: 24
-- Last commit hash: `d6f3bb8`
+- Trials completed in Session 1 vector loop: 25
+- Last commit hash: `5301584`
 - Active branch: `session-1-autoresearch-vector`
 
 ## Active bottlenecks
@@ -22,15 +22,15 @@
 
 ## Next 5 untested hypotheses
 
-1. exploit best trial v1-trial-023 with Gaussian neighborhood mutation
-2. exploit best trial v1-trial-023 with Gaussian neighborhood mutation
-3. exploit best trial v1-trial-023 with Gaussian neighborhood mutation
-4. exploit best trial v1-trial-023 with Gaussian neighborhood mutation
-5. exploit best trial v1-trial-023 with Gaussian neighborhood mutation
+1. exploit best trial v1-trial-025 with Gaussian neighborhood mutation
+2. exploit best trial v1-trial-025 with Gaussian neighborhood mutation
+3. exploit best trial v1-trial-025 with Gaussian neighborhood mutation
+4. exploit best trial v1-trial-025 with Gaussian neighborhood mutation
+5. exploit best trial v1-trial-025 with Gaussian neighborhood mutation
 
 ## Self-review checkpoint
 
-No checkpoint reached yet.
+Checkpoint after 25 trials: 7 kept; dominant failures: unknown rejection (15x); validation Sharpe 1.523 did not improve incumbent 1.584 (1x); validation Sharpe 1.536 did not improve incumbent 1.625 (1x); validation Sharpe 1.558 did not improve incumbent 1.565 (1x).
 
 ## Locked holdout control
 
