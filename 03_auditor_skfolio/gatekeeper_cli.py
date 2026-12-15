@@ -35,11 +35,15 @@ from data_adapter import (
     append_experiment,
     discover_artifacts,
     download_public_etf_ohlcv,
+    experiment_file_candidates,
     load_signal_parquet,
+    materialize_branch_artifacts,
+    max_experiment_count,
     read_experiment_count,
     returns_from_panel,
 )
 from overfit_metrics import evaluate_overfit_gate, momentum_strategy_returns
+from upstream_audit import evaluate_upstream_session1
 
 RESULTS_DIR = MODULE_DIR / "results"
 
@@ -113,9 +117,26 @@ def load_harness(root: Path, start: str, end: str | None, offline: bool = False)
     return returns, metadata
 
 
-def run_track_b_overfit(returns: pd.DataFrame, n_trials: int, random_runs: int) -> tuple[object, dict]:
+def run_track_b_overfit(
+    returns: pd.DataFrame,
+    n_trials: int,
+    random_runs: int,
+    upstream: dict | None = None,
+) -> tuple[object, dict, dict]:
+    if upstream and upstream.get("signals_path") and upstream.get("experiments_path"):
+        result = evaluate_upstream_session1(
+            root=upstream["root"],
+            signals_path=upstream["signals_path"],
+            experiments_path=upstream["experiments_path"],
+            cache_dir=upstream["cache_dir"],
+            n_trials=n_trials,
+            random_runs=random_runs,
+            allow_network=upstream.get("allow_network", True),
+        )
+        return result.decision, result.artifacts, result.metadata
     candidate = momentum_strategy_returns(returns, lookback=63)
-    return evaluate_overfit_gate(returns, candidate, n_trials=n_trials, random_runs=random_runs)
+    decision, artifacts = evaluate_overfit_gate(returns, candidate, n_trials=n_trials, random_runs=random_runs)
+    return decision, artifacts, {"mode": "standalone_public_etf_harness"}
 
 
 def run_track_c_allocators(returns: pd.DataFrame, quick: bool) -> tuple[dict, dict, dict]:
@@ -149,7 +170,7 @@ def classify_rejections(overfit, allocator_audits: dict[str, AllocationAudit], l
         entries.append(
             {
                 "timestamp": timestamp,
-                "strategy": "standalone_momentum_harness" if not entries else "audited_strategy",
+                "strategy": "upstream_session1_signals" if "locked-holdout" in reason else ("standalone_momentum_harness" if not entries else "audited_strategy"),
                 "track": "B_multiple_testing_gate",
                 "root_cause": root,
                 "evidence": reason,
@@ -222,7 +243,7 @@ def update_state(
         f"- Track A leakage red-team: `{'PASS' if leakage.get('passed') else 'FAIL'}`",
         f"- Track B overfit gate: `{'PASS' if overfit.passed else 'FAIL'}`; DSR `{overfit.dsr:.3f}`, PBO `{overfit.pbo:.3f}`, retention `{overfit.retention_ratio:.1%}`, N_trials `{overfit.n_trials}`",
         f"- Track C allocator loop: approved `{', '.join(approved) if approved else 'none'}`; rejected `{', '.join(rejected) if rejected else 'none'}`",
-        f"- Data provenance: `{metadata.get('price_provenance', 'unknown')}`",
+        f"- Data provenance: `{metadata.get('overfit_track', {}).get('market_data_provenance', metadata.get('price_provenance', 'unknown'))}`",
         "",
         "### Root-cause feedback for future loops",
     ]
@@ -357,19 +378,40 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.root).resolve()
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     started = utc_now()
+    cache_dir = MODULE_DIR / "data"
+    materialized = materialize_branch_artifacts(
+        root,
+        cache_dir / "upstream",
+        names=("signals_v1.parquet", "ml_signals_v2.parquet", "EXPERIMENTS.jsonl", "strategy_candidate.py"),
+    )
     returns, metadata = load_harness(root, args.start, args.end, offline=args.offline)
     discovery = discover_artifacts(root)
-    experiments_path = discovery.experiments or root / "EXPERIMENTS.jsonl"
-    n_trials = read_experiment_count(experiments_path)
+    experiment_candidates = experiment_file_candidates(root)
+    n_trials, selected_experiments_path = max_experiment_count(experiment_candidates)
+    root_experiments_path = root / "EXPERIMENTS.jsonl"
     metadata["n_trials_exact"] = n_trials
+    metadata["experiments_candidates"] = [str(p) for p in experiment_candidates]
+    metadata["selected_experiments_path"] = str(selected_experiments_path) if selected_experiments_path else None
+    metadata["materialized_branch_artifacts"] = [str(p) for p in materialized]
     metadata["harness_rows"] = len(returns)
     metadata["harness_assets"] = list(map(str, returns.columns))
+    upstream = None
+    if discovery.signals_v1 and selected_experiments_path and n_trials > 0:
+        upstream = {
+            "root": root,
+            "signals_path": discovery.signals_v1,
+            "experiments_path": selected_experiments_path,
+            "cache_dir": cache_dir / "upstream",
+            "allow_network": not args.offline,
+        }
+    metadata["upstream_audit_enabled"] = upstream is not None
 
     # Tracks A/B/C run independently in a worker pool.  Each returns structured
     # evidence; failures in one track do not suppress evidence from the others.
     leakage: dict
     overfit = None
     overfit_artifacts: dict[str, pd.DataFrame] = {}
+    overfit_metadata: dict = {}
     allocator_audits: dict[str, AllocationAudit] = {}
     allocator_pnl: dict[str, pd.Series] = {}
     allocator_paths: dict[str, pd.DataFrame] = {}
@@ -381,7 +423,7 @@ def main(argv: list[str] | None = None) -> int:
             leakage = {"passed": True, "returncode": 0, "output_tail": "pytest skipped by CLI flag", "command": "skipped"}
         else:
             futures[pool.submit(run_track_a_leakage, root)] = "A_leakage"
-        futures[pool.submit(run_track_b_overfit, returns, n_trials, args.random_runs)] = "B_overfit"
+        futures[pool.submit(run_track_b_overfit, returns, n_trials, args.random_runs, upstream)] = "B_overfit"
         futures[pool.submit(run_track_c_allocators, returns, args.quick)] = "C_allocators"
         for future in as_completed(futures):
             track = futures[future]
@@ -390,7 +432,7 @@ def main(argv: list[str] | None = None) -> int:
                 if track == "A_leakage":
                     leakage = result
                 elif track == "B_overfit":
-                    overfit, overfit_artifacts = result
+                    overfit, overfit_artifacts, overfit_metadata = result
                 else:
                     allocator_audits, allocator_pnl, allocator_paths = result
             except Exception:
@@ -419,6 +461,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     if not allocator_audits:
         track_errors.setdefault("C_allocators", "no allocator audits completed")
+    metadata["overfit_track"] = overfit_metadata
 
     approved = []
     for name, audit in sorted(allocator_audits.items()):
@@ -469,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     append_experiment(
-        experiments_path,
+        root_experiments_path,
         {
             "experiment_id": f"auditor_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
             "session": "session-3-auditor-skfolio",

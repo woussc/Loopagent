@@ -7,6 +7,8 @@ test fails immediately.
 
 from __future__ import annotations
 
+import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -128,3 +130,71 @@ def test_future_mutation_control_detects_an_actual_leak() -> None:
     leaky_mutated = intentionally_leaky_signal(mutated).loc[as_of]
     assert np.float64(leaky_base).tobytes() != np.float64(leaky_mutated).tobytes()
     assert np.float64(baseline.loc[as_of]).tobytes() != np.float64(leaky_base).tobytes()
+
+
+def make_multiasset_session1_data(n: int = 300, seed: int = 4101) -> dict[str, pd.DataFrame]:
+    columns = [
+        "SPY", "QQQ", "IWM", "DIA", "EFA", "EEM", "TLT", "IEF", "LQD", "HYG",
+        "GLD", "SLV", "XLF", "XLE", "XLK", "BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "DOGE-USD",
+    ]
+    dates = pd.bdate_range("2020-01-01", periods=n)
+    rng = np.random.default_rng(seed)
+    close = pd.DataFrame(
+        100.0 * np.cumprod(1.0 + rng.normal(0.0003, 0.01, (n, len(columns))), axis=0),
+        index=dates,
+        columns=columns,
+    )
+    data = {
+        "open": close * np.exp(rng.normal(0.0, 0.001, close.shape)),
+        "high": close * 1.005,
+        "low": close * 0.995,
+        "close": close.copy(),
+        "volume": pd.DataFrame(
+            rng.integers(100_000, 2_000_000, close.shape).astype(float),
+            index=dates,
+            columns=columns,
+        ),
+    }
+    data["tradable"] = pd.DataFrame(1.0, index=dates, columns=columns)
+    return data
+
+
+def load_session1_candidate(repo_root: Path, tmp_path: Path):
+    ref = "origin/session-1-autoresearch-vector"
+    branch_path = "01_autoresearch_vector/strategy_candidate.py"
+    try:
+        payload = subprocess.check_output(["git", "show", f"{ref}:{branch_path}"], cwd=repo_root)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        pytest.skip("Session 1 candidate branch is not available in this clone")
+    target = tmp_path / "session1_strategy_candidate.py"
+    target.write_bytes(payload)
+    spec = importlib.util.spec_from_file_location("session1_strategy_candidate_leakage_test", target)
+    module = importlib.util.module_from_spec(spec)
+    assert spec is not None and spec.loader is not None
+    sys.modules["session1_strategy_candidate_leakage_test"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("checkpoint_index", [180, 240])
+def test_session1_upstream_signals_are_bit_identical_when_future_rows_mutate(
+    checkpoint_index: int,
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    candidate = load_session1_candidate(repo_root, tmp_path)
+    data = make_multiasset_session1_data()
+    dates = data["close"].index
+    as_of = dates[checkpoint_index]
+    baseline = candidate.generate_signals(data)
+
+    mutated = {field: frame.copy(deep=True) for field, frame in data.items()}
+    future = dates > as_of
+    for field in ["open", "high", "low", "close", "volume"]:
+        mutated[field].loc[future] *= 1.37
+    observed = candidate.generate_signals(mutated)
+
+    assert_float64_bit_identical(
+        baseline.loc[:as_of].to_numpy(dtype=np.float64),
+        observed.loc[:as_of].to_numpy(dtype=np.float64),
+    )

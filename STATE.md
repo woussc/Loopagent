@@ -2,10 +2,11 @@
 
 ## Current state
 
-- Repository initialized before upstream session artifacts were available on `main`.
-- `signals_v1.parquet`: not present yet; auditor discovery adapter enabled.
+- Repository baseline inspected at `origin/main` commit `df734b5` before session work.
+- `signals_v1.parquet`: present on `origin/session-1-autoresearch-vector` under `01_autoresearch_vector/results/`; not yet merged into `main`, so the auditor materializes it directly from that branch ref.
 - `ml_signals_v2.parquet`: not present yet; auditor discovery adapter enabled.
-- `EXPERIMENTS.jsonl`: initialized empty; multiple-testing count defaults to observed rows when populated.
+- `EXPERIMENTS.jsonl`: initialized with the bootstrap row on `main`; richer cumulative trial history exists on `origin/session-1-autoresearch-vector` and is preferred by the auditor when available.
+- Active branch target: `session-2-qlib-rd-loop` for upstream ML iteration; `session-3-auditor-skfolio` owns this auditor diagnosis.
 
 ## Active quality gates
 
@@ -14,16 +15,22 @@
 - Probability of Backtest Overfitting: `PBO <= 0.30`.
 - Out-of-sample retention: `OOS Sharpe >= 50% of IS Sharpe`.
 
+## Temporal governance
+
+- Train: 2015-01-01 through 2021-12-31.
+- Validation: 2022-01-01 through 2024-11-30.
+- Locked holdout: 2024-12-01 through 2026-12-01; evaluate once only after model selection is frozen.
+
 ## Latest auditor diagnosis
 
-- Last run: `2026-12-15T16:27:17Z`
+- Last run: `2026-12-15T16:45:48Z`
 - Track A leakage red-team: `PASS`
-- Track B overfit gate: `FAIL`; DSR `0.954`, PBO `0.929`, retention `115.9%`, N_trials `0`
+- Track B overfit gate: `FAIL`; DSR `0.973`, PBO `0.071`, retention `-19.5%`, N_trials `31`
 - Track C allocator loop: approved `none`; rejected `inverse_volatility, distributionally_robust_cvar, hierarchical_risk_parity, nested_clusters_cvar`
-- Data provenance: `public-etf-cache`
+- Data provenance: `asset-cache`
 
 ### Root-cause feedback for future loops
-- Overfit gate rejection: PBO 0.929 above 0.300 across CPCV paths
+- Overfit gate rejection: locked-holdout Sharpe retention -19.5% below 50% (selection-window Sharpe 1.24, locked holdout -0.24)
 - `inverse_volatility`: crisis regime weakness: 2020 Sharpe 2.04, 2022 Sharpe -2.17
 - `distributionally_robust_cvar`: crisis regime weakness: 2020 Sharpe 0.76, 2022 Sharpe -1.75
 - `hierarchical_risk_parity`: passed allocator stress/tail diagnostics

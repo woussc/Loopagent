@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import hashlib
 import json
+import subprocess
 import warnings
 
 import numpy as np
@@ -46,15 +47,70 @@ def discover_artifacts(root: str | Path) -> ArtifactDiscovery:
             return None
         return max(candidates, key=lambda p: p.stat().st_mtime)
 
-    experiments = newest("EXPERIMENTS.jsonl")
-    if experiments is None and (root_path / "EXPERIMENTS.jsonl").exists():
-        experiments = root_path / "EXPERIMENTS.jsonl"
+    experiment_candidates = [p for p in root_path.rglob("EXPERIMENTS.jsonl") if ".git" not in p.parts]
+    if not experiment_candidates and (root_path / "EXPERIMENTS.jsonl").exists():
+        experiment_candidates = [root_path / "EXPERIMENTS.jsonl"]
+    experiments = None
+    if experiment_candidates:
+        # Prefer the richest cumulative trial log over whichever file happened to
+        # be materialized most recently; ties fall back to recency.
+        experiments = max(
+            experiment_candidates,
+            key=lambda p: (read_experiment_count(p), p.stat().st_mtime),
+        )
     return ArtifactDiscovery(
         root=root_path,
         signals_v1=newest("signals_v1.parquet"),
         ml_signals_v2=newest("ml_signals_v2.parquet"),
         experiments=experiments,
     )
+
+
+def materialize_branch_artifacts(
+    root: str | Path,
+    output_dir: str | Path,
+    refs: tuple[str, ...] = ("origin/session-1-autoresearch-vector", "origin/session-2-qlib-rd-loop"),
+    names: tuple[str, ...] = ("signals_v1.parquet", "ml_signals_v2.parquet", "EXPERIMENTS.jsonl"),
+) -> list[Path]:
+    """Copy named artifacts out of upstream git refs into an ignored local cache.
+
+    Session branches often advance independently before their artifacts are
+    merged.  The auditor must not require a checkout or merge just to inspect
+    them, so it reads branch objects directly with `git show`.  Missing refs or
+    files are simply skipped; the public-ETF harness remains the fallback.
+    """
+    root_path = Path(root).resolve()
+    out_root = Path(output_dir)
+    written: list[Path] = []
+    for ref in refs:
+        try:
+            subprocess.run(
+                ["git", "rev-parse", "--verify", ref],
+                cwd=root_path,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+            )
+            listing = subprocess.check_output(
+                ["git", "ls-tree", "-r", "--name-only", ref],
+                cwd=root_path,
+                text=True,
+            )
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            continue
+        ref_safe = ref.replace("origin/", "").replace("/", "_")
+        for path in listing.splitlines():
+            if Path(path).name not in names:
+                continue
+            try:
+                payload = subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=root_path)
+            except subprocess.CalledProcessError:
+                continue
+            target = out_root / ref_safe / Path(path).name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(payload)
+            written.append(target)
+    return written
 
 
 def read_experiment_count(path: str | Path | None) -> int:
@@ -77,14 +133,54 @@ def read_experiment_count(path: str | Path | None) -> int:
                 continue
             try:
                 payload = json.loads(line)
-                value = int(payload.get("n_trials", 0) or 0)
+                value = 0
+                for key in ("n_trials", "N_trials", "N_trials_cumulative"):
+                    try:
+                        value = max(value, int(payload.get(key, 0) or 0))
+                    except (TypeError, ValueError):
+                        continue
                 explicit = max(explicit, value)
                 event = str(payload.get("event", ""))
                 if event not in bookkeeping_events:
                     research_rows += 1
             except (json.JSONDecodeError, TypeError, ValueError):
                 continue
-    return max(research_rows, explicit)
+    return explicit if explicit > 0 else research_rows
+
+
+def read_experiment_rows(path: str | Path | None) -> list[dict]:
+    if path is None or not Path(path).exists():
+        return []
+    rows: list[dict] = []
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    return rows
+
+
+def experiment_file_candidates(root: str | Path) -> list[Path]:
+    root_path = Path(root).resolve()
+    candidates = [p for p in root_path.rglob("EXPERIMENTS.jsonl") if ".git" not in p.parts]
+    root_file = root_path / "EXPERIMENTS.jsonl"
+    if root_file.exists() and root_file not in candidates:
+        candidates.append(root_file)
+    return sorted(set(candidates), key=lambda p: (len(p.parts), str(p)))
+
+
+def max_experiment_count(paths: list[str | Path]) -> tuple[int, Path | None]:
+    best_count = 0
+    best_path: Path | None = None
+    for candidate in paths:
+        count = read_experiment_count(candidate)
+        if count > best_count:
+            best_count = count
+            best_path = Path(candidate)
+    return best_count, best_path
 
 
 def append_experiment(path: str | Path, payload: dict) -> None:
@@ -263,6 +359,118 @@ def download_public_etf_ohlcv(
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         panel.to_parquet(cache_path, index=False)
     return panel, "deterministic-etf-like-fallback"
+
+
+def download_asset_ohlcv(
+    tickers: list[str] | tuple[str, ...],
+    start: str,
+    end: str | None,
+    cache_dir: str | Path | None = None,
+    allow_network: bool = True,
+) -> tuple[pd.DataFrame, str]:
+    """Download or synthesize OHLCV for an arbitrary signal-asset universe."""
+    tickers = tuple(str(t).upper() for t in tickers)
+    end = end or pd.Timestamp.today().strftime("%Y-%m-%d")
+    cache_path: Path | None = None
+    if cache_dir is not None:
+        key = hashlib.sha256(f"{start}|{end}|{','.join(tickers)}".encode()).hexdigest()[:16]
+        cache_path = Path(cache_dir) / f"asset_ohlcv_{key}.parquet"
+        if cache_path.exists():
+            return pd.read_parquet(cache_path), "asset-cache"
+
+    if allow_network:
+        try:
+            import yfinance as yf
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                raw = yf.download(
+                    list(tickers),
+                    start=start,
+                    end=end,
+                    auto_adjust=True,
+                    progress=False,
+                    threads=True,
+                )
+            if not raw.empty:
+                rows = []
+                for ticker in tickers:
+                    if not isinstance(raw.columns, pd.MultiIndex) or ("Close", ticker) not in raw.columns:
+                        continue
+                    part = pd.DataFrame(
+                        {
+                            "open": raw[("Open", ticker)],
+                            "high": raw[("High", ticker)],
+                            "low": raw[("Low", ticker)],
+                            "close": raw[("Close", ticker)],
+                            "volume": raw[("Volume", ticker)],
+                        }
+                    ).dropna(subset=["close"]).reset_index()
+                    if part.empty:
+                        continue
+                    date_col = "Date" if "Date" in part.columns else part.columns[0]
+                    part = part.rename(columns={date_col: "date"})
+                    part["ticker"] = ticker
+                    rows.append(part[["date", "ticker", "open", "high", "low", "close", "volume"]])
+                if rows:
+                    panel = pd.concat(rows, ignore_index=True)
+                    panel["date"] = pd.to_datetime(panel["date"]).dt.tz_localize(None)
+                    if cache_path is not None:
+                        cache_path.parent.mkdir(parents=True, exist_ok=True)
+                        panel.to_parquet(cache_path, index=False)
+                    return panel.sort_values(["date", "ticker"]).reset_index(drop=True), "asset-yfinance"
+        except Exception:
+            pass
+
+    # Offline fallback: deterministic geometric random walks on business days.
+    dates = pd.bdate_range(start, end)
+    rows = []
+    for ticker in tickers:
+        seed = int(hashlib.sha256(ticker.encode()).hexdigest()[:8], 16)
+        rng = np.random.default_rng(seed)
+        vol = 0.018 if "-USD" in ticker else 0.010
+        drift = 0.00035 if "-USD" in ticker else 0.00020
+        ret = rng.normal(drift, vol, len(dates))
+        close = 100.0 * np.exp(np.cumsum(ret))
+        open_ = close * np.exp(rng.normal(0.0, 0.001, len(dates)))
+        spread = np.abs(rng.normal(0.004, 0.001, len(dates)))
+        rows.append(
+            pd.DataFrame(
+                {
+                    "date": dates,
+                    "ticker": ticker,
+                    "open": open_,
+                    "high": np.maximum(open_, close) * (1 + spread),
+                    "low": np.minimum(open_, close) * (1 - spread),
+                    "close": close,
+                    "volume": rng.integers(100_000, 5_000_000, len(dates)).astype(float),
+                }
+            )
+        )
+    panel = pd.concat(rows, ignore_index=True)
+    if cache_path is not None:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        panel.to_parquet(cache_path, index=False)
+    return panel, "asset-deterministic-fallback"
+
+
+def market_data_for_index(panel: pd.DataFrame, tickers: list[str] | tuple[str, ...], index: pd.DatetimeIndex) -> dict[str, pd.DataFrame]:
+    """Align a long OHLCV panel to the exact signal calendar and column order."""
+    tickers = [str(t).upper() for t in tickers]
+    data: dict[str, pd.DataFrame] = {}
+    for field in OHLCV_COLUMNS:
+        wide = panel.pivot(index="date", columns="ticker", values=field).sort_index()
+        wide = wide.reindex(columns=tickers)
+        wide.index = pd.to_datetime(wide.index).tz_localize(None)
+        wide = wide.reindex(index).ffill()
+        if field == "volume":
+            wide = wide.fillna(0.0)
+        data[field] = wide.astype(float)
+    data["tradable"] = data["close"].notna().astype(float)
+    # Once an asset has started, keep prices/ffill; before inception tradable is zero.
+    for field in ("open", "high", "low", "close"):
+        data[field] = data[field].ffill().fillna(0.0)
+    return data
 
 
 def prices_from_panel(panel: pd.DataFrame) -> pd.DataFrame:
