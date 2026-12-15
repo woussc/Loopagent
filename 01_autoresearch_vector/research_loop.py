@@ -428,7 +428,8 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
                 restore_candidate()
 
             rows.append(experiment_row(trial_index, trial, status, failure_reason, commit_before))
-            append_experiment(rows[-1])
+            if status != "keep":
+                append_experiment(rows[-1])
             checkpoint = ""
             if (trial_index + 1) % 5 == 0 or trial_index + 1 == iterations:
                 checkpoint = (
@@ -439,20 +440,22 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
             write_state(best, rows, checkpoint)
 
             if status == "keep":
-                commit = commit_paths(
-                    [
-                        "01_autoresearch_vector/strategy_candidate.py",
-                        "STATE.md",
-                        "EXPERIMENTS.jsonl",
-                    ],
+                candidate_commit = commit_paths(
+                    ["01_autoresearch_vector/strategy_candidate.py"],
                     f"Keep autoresearch trial {trial_index + 1}: validation Sharpe {ev['validation']['Sharpe']:.3f}",
+                )
+                rows[-1]["commit"] = candidate_commit
+                append_experiment(rows[-1])
+                commit = commit_paths(
+                    ["STATE.md", "EXPERIMENTS.jsonl"],
+                    f"Log autoresearch trial {trial_index + 1} evidence",
                 )
             else:
                 commit = commit_paths(
                     ["STATE.md", "EXPERIMENTS.jsonl"],
                     f"Log discarded autoresearch trial {trial_index + 1}",
                 )
-            rows[-1]["commit"] = commit
+                rows[-1]["commit"] = commit
             completed = trial_index + 1
 
             if (trial_index + 1) % 5 == 0:
