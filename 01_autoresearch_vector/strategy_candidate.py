@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'baseline momentum/trend/AVWAP blend'
+HYPOTHESIS = 'corrective re-execution of v1-trial-012 after keep-gate harness fix: explore mutated weekly AVWAP trend blend'
 PARAMS = {'carry_lookback': 189,
  'max_gross': 1.0,
  'max_weight': 0.22,
@@ -23,13 +23,13 @@ PARAMS = {'carry_lookback': 189,
  'regime_window': 150,
  'rev_lookback': 5,
  'smooth_span': 3,
- 'top_n': 7,
- 'trend_window': 100,
+ 'top_n': 8,
+ 'trend_window': 95,
  'vol_target': 0.12,
  'vol_window': 42,
- 'w_avwap': 0.25,
+ 'w_avwap': 0.85,
  'w_carry': 0.0,
- 'w_momentum': 1.0,
+ 'w_momentum': 0.55,
  'w_reversal': 0.0,
  'w_trend': 0.45}
 STABILITY_PARAMS = ('mom_lookback', 'trend_window', 'vol_target', 'w_momentum', 'w_trend')
