@@ -14,7 +14,7 @@ Updated: 2026-12-15 UTC
 
 Source: `04_nautilus_exec/execution_stress_report.json` generated from deterministic seed `734`, 120 rows.
 
-- Vectorized reference Sharpe: `2.666521378446906`
+- Vectorized reference Sharpe: `2.183450065862034`
 - Best event-driven Sharpe: `2.2049234546241356`
 - PBO proxy: `0.0`
 - Best dead-band by case: `0.06` for all three friction cases
@@ -22,8 +22,8 @@ Source: `04_nautilus_exec/execution_stress_report.json` generated from determini
   - `0_tick_baseline`: `2.2049234546241356`
   - `1_tick_beyond_spread`: `2.182630300471024`
   - `2_tick_delayed_2x_fee`: `2.1392619288187005`
-- Minimum observed Sharpe decay across all iterations: `0.46159792382277054`
-- Maximum observed Sharpe decay across all iterations: `0.5876325690417423`
+- Minimum observed Sharpe decay across all iterations: `-0.021473388762101475`
+- Maximum observed Sharpe decay across all iterations: `0.10456125645687031`
 
 ## Target gate
 
@@ -35,7 +35,7 @@ Current target helper: Sharpe `>= 0.8`, PBO `<= 0.5`.
 
 ## Operational status
 
-- `pytest`: 20 tests passed locally before PR preparation.
+- `pytest`: 21 tests passed locally before PR preparation.
 - `EXPERIMENTS.jsonl`: 9 execution iterations recorded, one per stress-case/dead-band combination.
 - Risk audit JSONL files: persisted under `04_nautilus_exec/artifacts/risk_audits/`.
 - GitHub watchdog: ready; weekly Devin spawning activates only when `DEVIN_API_KEY` secret and `DEVIN_ORG_ID` variable are configured and the workflow is merged to `main`.
