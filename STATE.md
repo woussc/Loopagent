@@ -7,13 +7,14 @@
 - Validation Sharpe: 1.565
 - Validation MaxDD: -5.47%
 - Validation annual one-way turnover: 20.04x
-- Trials completed in Session 1 vector loop: 19
-- Last commit hash: `183c7d2`
+- Trials completed in Session 1 vector loop: 20
+- Last commit hash: `a56cf5d`
 - Active branch: `session-1-autoresearch-vector`
 
 ## Active bottlenecks
 
 - unknown rejection (15x)
+- validation Sharpe 1.558 did not improve incumbent 1.565 (1x)
 - Validation sample is short; parameter-neighbor instability and turnover are the main rejection causes.
 - Carry is only a total-return/volatility proxy because no financing, yield, or term-structure feed is in scope.
 
@@ -27,7 +28,7 @@
 
 ## Self-review checkpoint
 
-No checkpoint reached yet.
+Checkpoint after 20 trials: 4 kept; dominant failures: unknown rejection (15x); validation Sharpe 1.558 did not improve incumbent 1.565 (1x).
 
 ## Locked holdout control
 
