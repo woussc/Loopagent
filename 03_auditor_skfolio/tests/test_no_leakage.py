@@ -163,10 +163,14 @@ def make_multiasset_session1_data(n: int = 300, seed: int = 4101) -> dict[str, p
 AUDITED_CANDIDATE_SHA256 = "c01ab587509c3ded7c8614c98cd8274b29c8739742c96ab7b9c30e3ee48bcae6"
 
 
+def canonical_python_sha256(payload: bytes) -> str:
+    return hashlib.sha256(payload.replace(b"\r\n", b"\n")).hexdigest()
+
+
 def load_session1_candidate():
     target = Path(__file__).resolve().parents[1] / "fixtures" / "session1_strategy_candidate.py"
     payload = target.read_bytes()
-    assert hashlib.sha256(payload).hexdigest() == AUDITED_CANDIDATE_SHA256
+    assert canonical_python_sha256(payload) == AUDITED_CANDIDATE_SHA256
     spec = importlib.util.spec_from_file_location("session1_strategy_candidate_leakage_test", target)
     module = importlib.util.module_from_spec(spec)
     assert spec is not None and spec.loader is not None
@@ -183,7 +187,7 @@ def test_reviewed_session1_candidate_fixture_matches_upstream_branch() -> None:
         payload = subprocess.check_output(["git", "show", f"{ref}:{branch_path}"], cwd=repo_root)
     except (subprocess.CalledProcessError, FileNotFoundError):
         pytest.skip("Session 1 candidate branch is not available in this clone")
-    assert hashlib.sha256(payload).hexdigest() == AUDITED_CANDIDATE_SHA256
+    assert canonical_python_sha256(payload) == AUDITED_CANDIDATE_SHA256
 
 
 @pytest.mark.parametrize("checkpoint_index", [180, 240])

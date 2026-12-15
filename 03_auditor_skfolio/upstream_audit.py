@@ -74,6 +74,10 @@ def import_python_file(path: str | Path, module_name: str) -> types.ModuleType:
 
 
 
+def canonical_python_sha256(payload: bytes) -> str:
+    return hashlib.sha256(payload.replace(b"\r\n", b"\n")).hexdigest()
+
+
 def load_reviewed_session1_candidate(root: str | Path, cache_dir: str | Path) -> types.ModuleType:
     """Load the reviewed fixture only after proving the upstream file matches it.
 
@@ -83,7 +87,7 @@ def load_reviewed_session1_candidate(root: str | Path, cache_dir: str | Path) ->
     new diff is reviewed and the fixture/hash are deliberately refreshed.
     """
     fixture_payload = AUDITED_CANDIDATE_PATH.read_bytes()
-    fixture_hash = hashlib.sha256(fixture_payload).hexdigest()
+    fixture_hash = canonical_python_sha256(fixture_payload)
     if fixture_hash != AUDITED_CANDIDATE_SHA256:
         raise RuntimeError("reviewed Session 1 candidate fixture no longer matches its recorded SHA-256")
     upstream_path = extract_branch_file(
@@ -94,7 +98,7 @@ def load_reviewed_session1_candidate(root: str | Path, cache_dir: str | Path) ->
     )
     if upstream_path is None:
         raise RuntimeError("Session 1 strategy_candidate.py is unavailable on origin/session-1-autoresearch-vector")
-    upstream_hash = hashlib.sha256(upstream_path.read_bytes()).hexdigest()
+    upstream_hash = canonical_python_sha256(upstream_path.read_bytes())
     if upstream_hash != AUDITED_CANDIDATE_SHA256:
         raise RuntimeError(
             "unreviewed Session 1 strategy_candidate.py change detected; "
