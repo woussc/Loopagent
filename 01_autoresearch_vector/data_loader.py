@@ -162,6 +162,22 @@ def load_symbol_history(
     return histories, quality
 
 
+def _flat_preinception_fill(series: pd.Series) -> pd.Series:
+    """Fill pre-inception slots flat while never backfilling post-inception gaps.
+
+    The flat filler exists only so vectorbt has numeric valuation rows for late-
+    inception assets.  `tradable` marks those filler rows false and volume is
+    zero, so the candidate cannot allocate there; post-inception missing values
+    are filled causally from prior observations only.
+    """
+    first = series.first_valid_index()
+    if first is None:
+        return series
+    out = series.ffill()
+    out.loc[:first] = series.loc[first]
+    return out
+
+
 def align_panel(
     histories: dict[str, pd.DataFrame],
     start: str | pd.Timestamp | None = None,
@@ -182,13 +198,15 @@ def align_panel(
     etf_open_mask = panels["close"][ETF_TICKERS].notna().sum(axis=1) >= max(8, len(ETF_TICKERS) // 2)
     panels = {field: panel.loc[etf_open_mask].copy() for field, panel in panels.items()}
 
+    raw_close_present = panels["close"].notna().astype(float)
     for field in ("open", "high", "low", "close"):
-        panels[field] = panels[field].ffill(limit=2)
+        panels[field] = panels[field].apply(_flat_preinception_fill, axis=0)
     panels["volume"] = panels["volume"].fillna(0.0)
+    panels["tradable"] = raw_close_present
 
-    # If an open is absent after the short forward fill, use the contemporaneous
-    # close rather than dropping an otherwise valid session. This affects only
-    # isolated vendor gaps; execution lag is still enforced by the evaluator.
+    # If an open is absent after causal filling, use the contemporaneous close
+    # rather than dropping an otherwise valid session. This affects only isolated
+    # vendor gaps; execution lag is still enforced by the evaluator.
     panels["open"] = panels["open"].fillna(panels["close"])
 
     if start is not None:
@@ -196,8 +214,7 @@ def align_panel(
     if end is not None:
         panels = {field: panel.loc[: pd.Timestamp(end)] for field, panel in panels.items()}
 
-    complete = panels["close"].notna().sum(axis=1) >= max(12, len(UNIVERSE) - 3)
-    panels = {field: panel.loc[complete].copy() for field, panel in panels.items()}
+    panels = {field: panel.dropna(how="all").copy() for field, panel in panels.items()}
     return panels
 
 

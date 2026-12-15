@@ -67,6 +67,7 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
     high = data["high"].astype(float)
     low = data["low"].astype(float)
     volume = data["volume"].astype(float)
+    tradable = data.get("tradable", pd.DataFrame(1.0, index=close.index, columns=close.columns)).astype(float)
     returns = close.pct_change(fill_method=None)
 
     momentum = close / close.shift(int(p["mom_lookback"])) - 1.0
@@ -106,6 +107,7 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
     leverage = (float(p["vol_target"]) / expected_vol.replace(0.0, np.nan)).clip(0.0, float(p["max_gross"])).fillna(0.0)
     weights = weights.mul(leverage * regime_scalar, axis=0)
 
+    weights = weights * tradable
     cap = float(p["max_weight"])
     weights = weights.clip(lower=0.0, upper=cap)
     gross = weights.sum(axis=1)
@@ -116,7 +118,7 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
     span = max(1, int(p["smooth_span"]))
     if span > 1:
         weights = weights.ewm(span=span, adjust=False, min_periods=1).mean()
-        weights = weights.clip(lower=0.0, upper=cap)
+        weights = (weights * tradable).clip(lower=0.0, upper=cap)
         gross = weights.sum(axis=1)
         overflow = gross > float(p["max_gross"])
         if overflow.any():
