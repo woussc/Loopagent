@@ -1,0 +1,26 @@
+[
+  {
+    "query": "cross-sectional stock return factors volume price",
+    "status": "unavailable",
+    "results": [],
+    "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+  },
+  {
+    "query": "realized skewness asset pricing returns",
+    "status": "unavailable",
+    "results": [],
+    "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+  },
+  {
+    "query": "Amihud illiquidity momentum reversal",
+    "status": "unavailable",
+    "results": [],
+    "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+  },
+  {
+    "query": "overnight intraday returns stock market",
+    "status": "unavailable",
+    "results": [],
+    "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+  }
+]

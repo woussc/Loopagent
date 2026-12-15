@@ -16,18 +16,15 @@
 | validation | 2022-01-01 | 2024-11-30 | factor audit, early stopping, permutation pruning |
 | locked holdout | 2024-12-01 | 2026-12-01 | one final evaluation |
 
-## Alpha158 baseline
-
-| model | validation RankIC | validation ICIR | observations |
-|---|---:|---:|---:|
-| ridge | 0.0094 | 0.0389 | 43920 |
-| lightgbm | 0.0133 | 0.0622 | 43920 |
-| ensemble | 0.0112 | 0.0460 | 43920 |
-
 ## Evolution rounds
 
 | round | trials | kept | rejected | mean |RankIC| |
 |---:|---:|---:|---:|---:|
+| 1 | 10 | 0 | 10 | 0.0056 |
+| 2 | 10 | 0 | 10 | 0.0051 |
+| 3 | 10 | 0 | 10 | 0.0070 |
+| 4 | 10 | 0 | 10 | 0.0053 |
+| 5 | 10 | 0 | 10 | 0.0059 |
 
 ## Kept factor leaderboard
 

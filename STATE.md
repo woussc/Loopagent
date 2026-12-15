@@ -23,9 +23,10 @@
 
 ## Autonomous R&D progress
 
-- Completed rounds: 0 / 5.
-- Trials completed: 0 / 50.
+- Completed rounds: 5 / 5.
+- Trials completed: 50 / 50.
 - Kept factors: 0.
+- Latest round: 5 kept=0 rejected=10.
 
 ## Latest auditor diagnosis
 

@@ -1,0 +1,199 @@
+{
+  "generated_at": "2026-12-15T16:45:51.037469+00:00",
+  "audit_thresholds": {
+    "min_abs_rank_ic": 0.02,
+    "min_icir": 0.3,
+    "max_existing_corr": 0.7,
+    "min_coverage": 0.8
+  },
+  "kept_count": 0,
+  "kept_factors": [],
+  "rounds": [
+    {
+      "round": 1,
+      "trials": 10,
+      "kept": 0,
+      "rejected": 10,
+      "mean_abs_rank_ic": 0.005568752025775425,
+      "kept_factor_names": [],
+      "researcher_rationale": {
+        "round": 1,
+        "family_feedback": {},
+        "publication_queries": [
+          {
+            "query": "cross-sectional stock return factors volume price",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "realized skewness asset pricing returns",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "Amihud illiquidity momentum reversal",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "overnight intraday returns stock market",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          }
+        ],
+        "proposal_policy": "Round templates preserve forced exploration across families; family feedback is logged and used by later model combination rather than censoring exploration prematurely."
+      }
+    },
+    {
+      "round": 2,
+      "trials": 10,
+      "kept": 0,
+      "rejected": 10,
+      "mean_abs_rank_ic": 0.005128048671420169,
+      "kept_factor_names": [],
+      "researcher_rationale": {
+        "round": 2,
+        "family_feedback": {
+          "liquidity": 0.0013348723810209437,
+          "momentum": 0.017281744068802243,
+          "intraday_overnight": 0.07090283084807851,
+          "trend_quality": 0.004585570589327207,
+          "tail_risk": 0.03427988710895423,
+          "volatility": 0.023688267950334047,
+          "reversal": 0.000638973541679543,
+          "volume_price": 0.02460675397413078
+        },
+        "publication_queries": [],
+        "proposal_policy": "Round templates preserve forced exploration across families; family feedback is logged and used by later model combination rather than censoring exploration prematurely."
+      }
+    },
+    {
+      "round": 3,
+      "trials": 10,
+      "kept": 0,
+      "rejected": 10,
+      "mean_abs_rank_ic": 0.0070293226640151,
+      "kept_factor_names": [],
+      "researcher_rationale": {
+        "round": 3,
+        "family_feedback": {
+          "liquidity": 0.010896248539008386,
+          "momentum": 0.017281744068802243,
+          "intraday_overnight": 0.040251451534681584,
+          "trend_quality": 0.004585570589327207,
+          "tail_risk": 0.020683487228415186,
+          "volatility": 0.03283228139231471,
+          "reversal": 0.000638973541679543,
+          "volume_price": 0.03732923955571585,
+          "liquidity_reversal": 0.0032315888739302013
+        },
+        "publication_queries": [
+          {
+            "query": "cross-sectional stock return factors volume price",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "realized skewness asset pricing returns",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "Amihud illiquidity momentum reversal",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "overnight intraday returns stock market",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          }
+        ],
+        "proposal_policy": "Round templates preserve forced exploration across families; family feedback is logged and used by later model combination rather than censoring exploration prematurely."
+      }
+    },
+    {
+      "round": 4,
+      "trials": 10,
+      "kept": 0,
+      "rejected": 10,
+      "mean_abs_rank_ic": 0.0053145689892213745,
+      "kept_factor_names": [],
+      "researcher_rationale": {
+        "round": 4,
+        "family_feedback": {
+          "liquidity": 0.010896248539008386,
+          "momentum": 0.023150217257604078,
+          "intraday_overnight": 0.040251451534681584,
+          "trend_quality": 0.022858392610451632,
+          "tail_risk": 0.020683487228415186,
+          "volatility": 0.03283228139231471,
+          "reversal": 0.006990385856936608,
+          "volume_price": 0.03732923955571585,
+          "liquidity_reversal": 0.0032315888739302013,
+          "residual_momentum": 0.01740895634488066
+        },
+        "publication_queries": [],
+        "proposal_policy": "Round templates preserve forced exploration across families; family feedback is logged and used by later model combination rather than censoring exploration prematurely."
+      }
+    },
+    {
+      "round": 5,
+      "trials": 10,
+      "kept": 0,
+      "rejected": 10,
+      "mean_abs_rank_ic": 0.005897197827015317,
+      "kept_factor_names": [],
+      "researcher_rationale": {
+        "round": 5,
+        "family_feedback": {
+          "liquidity": 0.010896248539008386,
+          "momentum": 0.023150217257604078,
+          "intraday_overnight": 0.040251451534681584,
+          "trend_quality": 0.022858392610451632,
+          "tail_risk": 0.021415151152896047,
+          "volatility": 0.02711140759308783,
+          "reversal": 0.006990385856936608,
+          "volume_price": 0.03732923955571585,
+          "liquidity_reversal": 0.0032315888739302013,
+          "residual_momentum": 0.01740895634488066
+        },
+        "publication_queries": [
+          {
+            "query": "cross-sectional stock return factors volume price",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "realized skewness asset pricing returns",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "Amihud illiquidity momentum reversal",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          },
+          {
+            "query": "overnight intraday returns stock market",
+            "status": "unavailable",
+            "results": [],
+            "error": "<urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1018)>"
+          }
+        ],
+        "proposal_policy": "Round templates preserve forced exploration across families; family feedback is logged and used by later model combination rather than censoring exploration prematurely."
+      }
+    }
+  ]
+}
