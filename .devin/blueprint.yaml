@@ -1,0 +1,13 @@
+runs-on: windows
+maintenance: |
+  python -m pip install -r requirements.txt
+knowledge:
+  - name: compile-check
+    contents: |
+      python -m py_compile 01_autoresearch_vector/*.py
+  - name: data-smoke
+    contents: |
+      python 01_autoresearch_vector/data_loader.py
+  - name: research-loop
+    contents: |
+      python 01_autoresearch_vector/research_loop.py --iterations 15
