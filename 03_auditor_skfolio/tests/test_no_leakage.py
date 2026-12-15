@@ -7,6 +7,7 @@ test fails immediately.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import subprocess
 import sys
@@ -159,15 +160,13 @@ def make_multiasset_session1_data(n: int = 300, seed: int = 4101) -> dict[str, p
     return data
 
 
-def load_session1_candidate(repo_root: Path, tmp_path: Path):
-    ref = "origin/session-1-autoresearch-vector"
-    branch_path = "01_autoresearch_vector/strategy_candidate.py"
-    try:
-        payload = subprocess.check_output(["git", "show", f"{ref}:{branch_path}"], cwd=repo_root)
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        pytest.skip("Session 1 candidate branch is not available in this clone")
-    target = tmp_path / "session1_strategy_candidate.py"
-    target.write_bytes(payload)
+AUDITED_CANDIDATE_SHA256 = "c01ab587509c3ded7c8614c98cd8274b29c8739742c96ab7b9c30e3ee48bcae6"
+
+
+def load_session1_candidate():
+    target = Path(__file__).resolve().parents[1] / "fixtures" / "session1_strategy_candidate.py"
+    payload = target.read_bytes()
+    assert hashlib.sha256(payload).hexdigest() == AUDITED_CANDIDATE_SHA256
     spec = importlib.util.spec_from_file_location("session1_strategy_candidate_leakage_test", target)
     module = importlib.util.module_from_spec(spec)
     assert spec is not None and spec.loader is not None
@@ -176,13 +175,22 @@ def load_session1_candidate(repo_root: Path, tmp_path: Path):
     return module
 
 
+def test_reviewed_session1_candidate_fixture_matches_upstream_branch() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    ref = "origin/session-1-autoresearch-vector"
+    branch_path = "01_autoresearch_vector/strategy_candidate.py"
+    try:
+        payload = subprocess.check_output(["git", "show", f"{ref}:{branch_path}"], cwd=repo_root)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        pytest.skip("Session 1 candidate branch is not available in this clone")
+    assert hashlib.sha256(payload).hexdigest() == AUDITED_CANDIDATE_SHA256
+
+
 @pytest.mark.parametrize("checkpoint_index", [180, 240])
 def test_session1_upstream_signals_are_bit_identical_when_future_rows_mutate(
     checkpoint_index: int,
-    tmp_path: Path,
 ) -> None:
-    repo_root = Path(__file__).resolve().parents[2]
-    candidate = load_session1_candidate(repo_root, tmp_path)
+    candidate = load_session1_candidate()
     data = make_multiasset_session1_data()
     dates = data["close"].index
     as_of = dates[checkpoint_index]

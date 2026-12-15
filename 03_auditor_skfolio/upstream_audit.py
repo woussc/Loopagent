@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -38,6 +39,8 @@ from skfolio.model_selection import CombinatorialPurgedCV
 LOCKED_START = pd.Timestamp("2024-12-01")
 ETF_COST = 0.0010
 CRYPTO_COST = 0.0020
+AUDITED_CANDIDATE_SHA256 = "c01ab587509c3ded7c8614c98cd8274b29c8739742c96ab7b9c30e3ee48bcae6"
+AUDITED_CANDIDATE_PATH = Path(__file__).resolve().parent / "fixtures" / "session1_strategy_candidate.py"
 
 
 @dataclass
@@ -69,6 +72,36 @@ def import_python_file(path: str | Path, module_name: str) -> types.ModuleType:
     spec.loader.exec_module(module)
     return module
 
+
+
+def load_reviewed_session1_candidate(root: str | Path, cache_dir: str | Path) -> types.ModuleType:
+    """Load the reviewed fixture only after proving the upstream file matches it.
+
+    Branch Python is never imported directly: a research branch is mutable and
+    may be writable by contributors who do not control the operator running the
+    audit.  If the upstream candidate changes, the audit fails closed until the
+    new diff is reviewed and the fixture/hash are deliberately refreshed.
+    """
+    fixture_payload = AUDITED_CANDIDATE_PATH.read_bytes()
+    fixture_hash = hashlib.sha256(fixture_payload).hexdigest()
+    if fixture_hash != AUDITED_CANDIDATE_SHA256:
+        raise RuntimeError("reviewed Session 1 candidate fixture no longer matches its recorded SHA-256")
+    upstream_path = extract_branch_file(
+        root,
+        "origin/session-1-autoresearch-vector",
+        "01_autoresearch_vector/strategy_candidate.py",
+        cache_dir,
+    )
+    if upstream_path is None:
+        raise RuntimeError("Session 1 strategy_candidate.py is unavailable on origin/session-1-autoresearch-vector")
+    upstream_hash = hashlib.sha256(upstream_path.read_bytes()).hexdigest()
+    if upstream_hash != AUDITED_CANDIDATE_SHA256:
+        raise RuntimeError(
+            "unreviewed Session 1 strategy_candidate.py change detected; "
+            "review the upstream diff, refresh fixtures/session1_strategy_candidate.py, "
+            "and update AUDITED_CANDIDATE_SHA256 before auditing"
+        )
+    return import_python_file(AUDITED_CANDIDATE_PATH, "session1_strategy_candidate_reviewed_fixture")
 
 def cost_adjusted_signal_returns(
     signals: pd.DataFrame,
@@ -202,16 +235,10 @@ def evaluate_upstream_session1(
 
     rows = read_experiment_rows(experiments_path)
     trials = parse_trial_parameters(rows)
-    strategy_path = extract_branch_file(
-        root,
-        "origin/session-1-autoresearch-vector",
-        "01_autoresearch_vector/strategy_candidate.py",
-        cache_dir,
-    )
     generation_errors: dict[str, str] = {}
     trial_pnl: dict[str, pd.Series] = {}
-    if strategy_path is not None and trials:
-        module = import_python_file(strategy_path, "session1_strategy_candidate_audit")
+    if trials:
+        module = load_reviewed_session1_candidate(root, cache_dir)
         trial_pnl, generation_errors = generate_variant_pnl(module, data, trials)
     # CPCV must operate only inside the selection window.  Feeding locked-holdout
     # rows into CPCV training folds would let the reserved evaluation period
@@ -284,5 +311,6 @@ def evaluate_upstream_session1(
         "locked_holdout_start": str(LOCKED_START.date()),
         "locked_holdout_rows": int(holdout_mask.sum()),
         "cost_model": "10 bps ETF / 20 bps crypto one-way independent close-close approximation",
+        "reviewed_candidate_sha256": AUDITED_CANDIDATE_SHA256,
     }
     return UpstreamAuditResult(decision, candidate, asset_returns, artifacts, metadata)
