@@ -31,7 +31,9 @@ jobs:
         run: python -m pytest -q
 
       - name: Verify experiment ledger integrity
-        run: python orchestrator/verify_experiments.py EXPERIMENTS.jsonl | tee orchestrator/last_verify.json
+        run: |
+          set -o pipefail
+          python orchestrator/verify_experiments.py EXPERIMENTS.jsonl | tee orchestrator/last_verify.json
 
       - name: Clean stale temporary artifacts
         run: python orchestrator/cleanup_artifacts.py --root . --max-age-days 7
