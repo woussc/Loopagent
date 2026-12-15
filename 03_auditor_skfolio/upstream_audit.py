@@ -263,7 +263,10 @@ def evaluate_upstream_session1(
     oos_sharpe = annualized_sharpe(holdout_returns)
     retention = float(oos_sharpe / is_sharpe) if abs(is_sharpe) > 1e-12 else 0.0
     dsr = deflated_sharpe_ratio(selection_returns, n_trials=max(n_trials, 1))
-    null = random_entry_null_benchmark(asset_returns, n_runs=random_runs)
+    # The null distribution must cover the same locked evaluation window as the
+    # observed Sharpe; comparing a holdout Sharpe with full-sample random beta
+    # would mix different market regimes and sample lengths.
+    null = random_entry_null_benchmark(asset_returns.loc[holdout_mask], n_runs=random_runs)
     percentile = null_percentile(oos_sharpe, null["sharpes"])
 
     reasons: list[str] = []

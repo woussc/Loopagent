@@ -241,8 +241,9 @@ def random_entry_null_benchmark(
     """Seeded random-entry long-only null benchmark.
 
     Random entries are Dirichlet long-only allocations changed only on scheduled
-    rebalancing dates and otherwise held fixed.  This separates allocation skill
-    from the trivial fact that any diversified long portfolio may capture beta.
+    rebalancing dates; between those dates positions drift with asset returns.
+    This separates allocation skill from the trivial fact that any diversified
+    long portfolio may capture beta without implying cost-free daily resetting.
     """
     rng = np.random.default_rng(seed)
     values = returns.fillna(0.0).to_numpy(dtype=float)
@@ -250,14 +251,18 @@ def random_entry_null_benchmark(
     sharpes: list[float] = []
     rebalance_every = max(1, int(rebalance_every))
     for _ in range(int(n_runs)):
-        weights = np.zeros(n_assets)
         pnl = np.zeros(n_obs)
-        current = np.zeros(n_assets)
+        position = np.zeros(n_assets)
         for t in range(n_obs):
             if t % rebalance_every == 0:
-                current = rng.dirichlet(np.ones(n_assets))
+                position = rng.dirichlet(np.ones(n_assets))
             if t > 0:
-                pnl[t] = float(np.dot(current, values[t]))
+                portfolio_return = float(np.dot(position, values[t]))
+                pnl[t] = portfolio_return
+                if abs(1.0 + portfolio_return) > 1e-12:
+                    position = position * (1.0 + values[t]) / (1.0 + portfolio_return)
+                else:
+                    position = np.zeros_like(position)
         sharpes.append(annualized_sharpe(pnl))
     arr = np.asarray(sharpes, dtype=float)
     return {
@@ -317,7 +322,8 @@ def evaluate_overfit_gate(
     retention = float(oos_sharpe / is_sharpe) if abs(is_sharpe) > 1e-12 else 0.0
     is_perf, oos_perf, _ = cpcv_performance_matrix(returns, lookbacks=lookbacks)
     pbo, pbo_details = probability_of_backtest_overfitting(is_perf, oos_perf)
-    null = random_entry_null_benchmark(returns, n_runs=random_runs)
+    null_returns = returns.loc[walkforward_oos.index] if len(walkforward_oos) else returns
+    null = random_entry_null_benchmark(null_returns, n_runs=random_runs)
     percentile = null_percentile(oos_sharpe, null["sharpes"])
 
     reasons: list[str] = []
