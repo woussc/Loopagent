@@ -252,18 +252,23 @@ def walkforward_allocate(
     target_volatility: float = 0.10,
     cost_bps: float = 5.0,
 ) -> tuple[pd.Series, pd.DataFrame]:
-    """Strictly causal rolling allocation loop.
+    """Strictly causal rolling allocation loop with realistic position drift.
 
     At rebalance timestamp t the estimator is fitted on rows `< t`; the resulting
-    weights are applied from timestamp t onward.  Thus no same-row or future
-    return enters the fit.
+    target is applied from timestamp t onward.  Between scheduled rebalances,
+    weights drift with realized asset returns rather than being silently reset
+    each day, so turnover is charged only for actual trades at rebalance dates
+    and no same-row or future return enters the fit.
     """
     returns = returns.sort_index().astype(float).dropna(how="any")
     n_obs = len(returns)
     values = returns.to_numpy(dtype=float)
     weights_path = pd.DataFrame(0.0, index=returns.index, columns=returns.columns)
     leverage_path = pd.Series(0.0, index=returns.index, name="leverage")
-    current = np.zeros(returns.shape[1])
+    # `position` is the actual start-of-day portfolio weight vector.  Between
+    # scheduled rebalances it drifts with asset returns; resetting it only at
+    # rebalance timestamps avoids implying cost-free daily rebalancing.
+    position = np.zeros(returns.shape[1])
     gross_pnl = np.zeros(n_obs)
     turnover = np.zeros(n_obs)
 
@@ -275,12 +280,17 @@ def walkforward_allocate(
                 scaled, _meta = apply_vol_target_and_half_kelly(
                     raw, train, target_volatility=target_volatility
                 )
-                turnover[t] = float(np.abs(scaled - current).sum())
-                current = scaled
-        weights_path.iloc[t] = current
-        leverage_path.iloc[t] = float(np.abs(current).sum())
-        if t > 0:
-            gross_pnl[t] = float(np.dot(current, values[t]))
+                turnover[t] = float(np.abs(scaled - position).sum())
+                position = scaled.copy()
+        weights_path.iloc[t] = position
+        leverage_path.iloc[t] = float(np.abs(position).sum())
+        gross_pnl[t] = float(np.dot(position, values[t]))
+
+        portfolio_return = gross_pnl[t]
+        if abs(1.0 + portfolio_return) > 1e-12:
+            position = position * (1.0 + values[t]) / (1.0 + portfolio_return)
+        else:
+            position = np.zeros_like(position)
 
     cost_rate = float(cost_bps) / 10_000.0
     net = gross_pnl - turnover * cost_rate
