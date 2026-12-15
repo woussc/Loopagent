@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+01_autoresearch_vector/data_cache/*.parquet
+01_autoresearch_vector/results/evaluation.json
+run.log
+/tmp/loop_*

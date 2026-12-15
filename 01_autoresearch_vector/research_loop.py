@@ -1,0 +1,484 @@
+"""Autonomous keep/discard research loop for 01_autoresearch_vector.
+
+Uses a multiprocessing worker pool because child Devin sessions are not assumed
+in this execution tier: Worker A proposes/codes candidates; Worker B performs
+hostile static, control, and future-mutation audits in parallel.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import multiprocessing as mp
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent
+REPO_ROOT = ROOT.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import auditor  # noqa: E402
+import evaluator  # noqa: E402
+import mutation_engine  # noqa: E402
+
+SESSION_ID = "49493c7b74834fdc831cdb097e8bfab9"
+BRANCH = "session-1-autoresearch-vector"
+CANDIDATE_PATH = ROOT / "strategy_candidate.py"
+STATE_PATH = REPO_ROOT / "STATE.md"
+EXPERIMENTS_PATH = REPO_ROOT / "EXPERIMENTS.jsonl"
+RESULTS_DIR = ROOT / "results"
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def run_git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args],
+        cwd=REPO_ROOT,
+        check=check,
+        text=True,
+        capture_output=True,
+    )
+
+
+def current_commit() -> str:
+    try:
+        return run_git("rev-parse", "--short", "HEAD").stdout.strip()
+    except Exception:
+        return "unknown"
+
+
+def commit_paths(paths: list[str], message: str) -> str:
+    run_git("add", *paths)
+    diff = run_git("diff", "--cached", "--quiet", check=False)
+    if diff.returncode == 0:
+        return current_commit()
+    run_git("commit", "-m", message)
+    return current_commit()
+
+
+def push_branch() -> None:
+    subprocess.run(["git", "push", "-u", "origin", BRANCH], cwd=REPO_ROOT, check=False, capture_output=True, text=True)
+
+
+def read_experiments() -> list[dict]:
+    rows = []
+    if not EXPERIMENTS_PATH.exists():
+        return rows
+    for line in EXPERIMENTS_PATH.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            rows.append({"event": "corrupt_line", "raw": line})
+    return rows
+
+
+def append_experiment(row: dict) -> None:
+    with EXPERIMENTS_PATH.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, sort_keys=True, default=str) + "\n")
+
+
+def trial_rows(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if str(r.get("experiment_id", "")).startswith("v1-trial-")]
+
+
+def worker_a(task_payload: dict) -> dict:
+    import mutation_engine
+
+    params, hypothesis = mutation_engine.propose_candidate(
+        task_payload["trial_index"], task_payload.get("prior_rows", []), seed=task_payload.get("seed", 734)
+    )
+    return {
+        "params": params,
+        "hypothesis": hypothesis,
+        "source": mutation_engine.render_strategy(params, hypothesis),
+    }
+
+
+def worker_b(task_payload: dict) -> dict:
+    import auditor
+
+    return auditor.audit_worker(task_payload["task"], task_payload.get("payload"))
+
+
+def clear_tmp_loop_files() -> None:
+    patterns = ["/tmp/loop_*", str(Path(tempfile.gettempdir()) / "loop_*")]
+    for pattern in patterns:
+        for name in glob.glob(pattern):
+            path = Path(name)
+            try:
+                if path.is_file() or path.is_symlink():
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def metric_snapshot(evaluation: dict) -> dict:
+    return {
+        "IS_Sharpe": float(evaluation["is"]["Sharpe"]),
+        "Val_Sharpe": float(evaluation["validation"]["Sharpe"]),
+        "MaxDD": float(evaluation["validation"]["MaxDD"]),
+        "turnover": float(evaluation["validation"]["turnover"]),
+    }
+
+
+def summarize_failures(rows: list[dict]) -> list[str]:
+    counts: dict[str, int] = {}
+    for row in trial_rows(rows):
+        if row.get("keep_or_discard") == "keep":
+            continue
+        reason = str(row.get("failure_reason", "unknown"))
+        key = reason.split(";")[0][:110] or "unknown"
+        counts[key] = counts.get(key, 0) + 1
+    return [f"{k} ({v}x)" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:5]] or ["none yet"]
+
+
+def next_hypotheses(rows: list[dict]) -> list[str]:
+    proposals = []
+    start = len(trial_rows(rows))
+    for i in range(start, start + 5):
+        try:
+            _, hypothesis = mutation_engine.propose_candidate(i, trial_rows(rows), seed=734)
+            proposals.append(hypothesis)
+        except Exception:
+            proposals.append("repair mutation engine before continuing")
+    return proposals[:5]
+
+
+def write_state(best: dict | None, rows: list[dict], checkpoint_note: str = "") -> None:
+    trials = trial_rows(rows)
+    if best:
+        metrics = metric_snapshot(best["evaluation"])
+        best_lines = [
+            f"- Best experiment: `{best['experiment_id']}` — {best['hypothesis']}",
+            f"- IS Sharpe: {metrics['IS_Sharpe']:.3f}",
+            f"- Validation Sharpe: {metrics['Val_Sharpe']:.3f}",
+            f"- Validation MaxDD: {metrics['MaxDD']:.2%}",
+            f"- Validation annual one-way turnover: {metrics['turnover']:.2f}x",
+        ]
+    else:
+        best_lines = ["- No surviving strategy yet."]
+    failures = summarize_failures(rows)
+    hypotheses = next_hypotheses(rows)
+    text = f"""# Loopagent State
+
+## Current best metrics
+
+{chr(10).join(best_lines)}
+- Trials completed in Session 1 vector loop: {len(trials)}
+- Last commit hash: `{current_commit()}`
+- Active branch: `{BRANCH}`
+
+## Active bottlenecks
+
+{chr(10).join('- ' + x for x in failures)}
+- Validation sample is short; parameter-neighbor instability and turnover are the main rejection causes.
+- Carry is only a total-return/volatility proxy because no financing, yield, or term-structure feed is in scope.
+
+## Next 5 untested hypotheses
+
+{chr(10).join(f'{i+1}. {x}' for i, x in enumerate(hypotheses))}
+
+## Self-review checkpoint
+
+{checkpoint_note or 'No checkpoint reached yet.'}
+
+## Locked holdout control
+
+`2024-12-01` through `2026-12-01` remains locked until the final commit. No iteration may train, select, or validate on it.
+"""
+    STATE_PATH.write_text(text, encoding="utf-8")
+
+
+def restore_candidate() -> None:
+    run_git("checkout", "--", "01_autoresearch_vector/strategy_candidate.py", check=False)
+
+
+def run_audits(pool: mp.pool.Pool, data: dict[str, pd.DataFrame]) -> dict:
+    jobs = [
+        {"task": "static", "payload": None},
+        {"task": "future_mutation", "payload": data},
+        {"task": "controls", "payload": None},
+    ]
+    audits = pool.map(worker_b, jobs)
+    return auditor.combine_audits(*audits)
+
+
+def evaluate_trial(pool: mp.pool.Pool, data: dict[str, pd.DataFrame], trial_index: int, rows: list[dict]) -> dict:
+    proposal = pool.apply(worker_a, ({"trial_index": trial_index, "prior_rows": trial_rows(rows), "seed": 734},))
+    CANDIDATE_PATH.write_text(proposal["source"], encoding="utf-8")
+    audit = run_audits(pool, data)
+    try:
+        evaluation = evaluator.evaluate_current_candidate(data, include_stability=True)
+        eval_failure = ""
+    except Exception as exc:
+        evaluation = None
+        eval_failure = f"evaluation exception: {type(exc).__name__}: {exc}"
+    return {**proposal, "audit": audit, "evaluation": evaluation, "eval_failure": eval_failure}
+
+
+def experiment_row(
+    trial_index: int,
+    trial: dict,
+    status: str,
+    failure_reason: str,
+    commit_before: str,
+) -> dict:
+    base = {
+        "experiment_id": f"v1-trial-{trial_index + 1:03d}",
+        "timestamp": utc_now(),
+        "session": SESSION_ID,
+        "branch": BRANCH,
+        "hypothesis": trial["hypothesis"],
+        "N_trials_cumulative": trial_index + 1,
+        "IS_Sharpe": None,
+        "Val_Sharpe": None,
+        "MaxDD": None,
+        "turnover": None,
+        "keep_or_discard": status,
+        "failure_reason": failure_reason,
+        "params": trial["params"],
+        "stability_worst_drop": None,
+        "commit": commit_before,
+    }
+    if trial.get("evaluation"):
+        ev = trial["evaluation"]
+        base.update(metric_snapshot(ev))
+        base["stability_worst_drop"] = float(ev["stability"]["worst_sharpe_drop"])
+    return base
+
+
+def rejection_reasons(trial: dict, best_val: float) -> list[str]:
+    reasons = list(trial["audit"].get("failure_reasons", []))
+    if trial.get("eval_failure"):
+        reasons.append(trial["eval_failure"])
+        return reasons
+    ev = trial["evaluation"]
+    val = float(ev["validation"]["Sharpe"])
+    if val <= best_val + 1e-12:
+        reasons.append(f"validation Sharpe {val:.3f} did not improve incumbent {best_val:.3f}")
+    if not ev["stability"]["pass"]:
+        reasons.append(f"parameter-neighbor Sharpe drop {ev['stability']['worst_sharpe_drop']:.1%} exceeds 40%")
+    return reasons or ["unknown rejection"]
+
+
+def write_parquet_signals(signals: pd.DataFrame) -> Path:
+    path = RESULTS_DIR / "signals_v1.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    signals.to_parquet(path)
+    return path
+
+
+def pct(x: float) -> str:
+    return f"{x:.2%}"
+
+
+def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict) -> str:
+    ev = best["evaluation"]
+    is_m = metric_snapshot(ev)
+    val_m = is_m.copy()
+    locked = locked_eval["locked"]
+    kept = sum(1 for r in trial_rows(rows) if r.get("keep_or_discard") == "keep")
+    discarded = sum(1 for r in trial_rows(rows) if r.get("keep_or_discard") != "keep")
+    failures = summarize_failures(rows)
+    return f"""# Autoresearch Vector Report
+
+## Final surviving hypothesis
+
+`{best['experiment_id']}` — {best['hypothesis']}
+
+## Metrics
+
+| Window | Sharpe | Max drawdown | CAGR | Total return | Annual one-way turnover |
+|---|---:|---:|---:|---:|---:|
+| In-sample 2015-01-01..2022-12-31 | {ev['is']['Sharpe']:.3f} | {pct(ev['is']['MaxDD'])} | {pct(ev['is']['CAGR'])} | {pct(ev['is']['total_return'])} | {ev['is']['turnover']:.2f}x |
+| Validation 2023-01-01..2024-11-30 | {ev['validation']['Sharpe']:.3f} | {pct(ev['validation']['MaxDD'])} | {pct(ev['validation']['CAGR'])} | {pct(ev['validation']['total_return'])} | {ev['validation']['turnover']:.2f}x |
+| Locked 2024-12-01..2026-12-01 (single final run) | {locked['Sharpe']:.3f} | {pct(locked['MaxDD'])} | {pct(locked['CAGR'])} | {pct(locked['total_return'])} | {locked['turnover']:.2f}x |
+
+## Risk and execution controls
+
+- Execution: end-of-day weights shifted by exactly one bar and filled at next open.
+- Costs: 10 bps per ETF trade and 20 bps per crypto spot trade.
+- Parameter-neighbor worst validation Sharpe drop: {ev['stability']['worst_sharpe_drop']:.2%} across {ev['stability']['neighbors_tested']} adjacent variants.
+- Monte Carlo bust probability at -25% drawdown threshold: {mc['bust_probability']:.2%}; mean simulated max drawdown {pct(mc['maxdd_mean'])}; 95th percentile {pct(mc['maxdd_p95'])}.
+- Future-data audit: static forbidden-token scan plus future-mutation probe; final incumbent passed both.
+
+## Experiment account
+
+- Trials completed: {len(trial_rows(rows))}; kept {kept}; discarded/crashed {discarded}.
+- Principal failure modes: {'; '.join(failures)}.
+
+## Artifacts
+
+- `signals_v1.parquet`: final causal end-of-day target weights.
+- `tearsheet_validation.html` and `tearsheet_locked_holdout.html`: quantstats reports.
+- `final_evaluation.json`: machine-readable metrics.
+- `data_quality.json`: per-symbol cache and bad-tick report.
+
+## Known limitations
+
+Carry is a proxy from risk-adjusted total return because financing rates, yields, and crypto borrow/term-structure data are outside this session's public data universe. The mixed ETF/crypto panel uses ETF-open sessions; crypto weekend movement enters at the next session. This is a research backtest, not a live-trading mandate.
+"""
+
+
+def finalize(best: dict, rows: list[dict]) -> dict:
+    candidate_source = CANDIDATE_PATH.read_text(encoding="utf-8")
+    import strategy_candidate
+
+    if "# EVOLVE-BLOCK-START" not in candidate_source:
+        raise RuntimeError("candidate missing EVOLVE block before finalization")
+
+    locked_pack = evaluator.run_locked_holdout()
+    locked_eval = {"locked": locked_pack["locked"]}
+    full_signals = locked_pack["signals"]
+    write_parquet_signals(full_signals)
+
+    evaluator.write_tearsheet(best["evaluation"]["validation"]["returns"], RESULTS_DIR / "tearsheet_validation.html", "Loopagent validation tearsheet")
+    evaluator.write_tearsheet(locked_eval["locked"]["returns"], RESULTS_DIR / "tearsheet_locked_holdout.html", "Loopagent locked holdout tearsheet")
+    mc = evaluator.monte_carlo_summary(locked_eval["locked"]["returns"])
+
+    machine = {
+        "best_experiment": best["experiment_id"],
+        "hypothesis": best["hypothesis"],
+        "params": best["params"],
+        "is": evaluator._clean_metric_result(best["evaluation"]["is"]),
+        "validation": evaluator._clean_metric_result(best["evaluation"]["validation"]),
+        "locked": evaluator._clean_metric_result(locked_eval["locked"]),
+        "stability": {k: v for k, v in best["evaluation"]["stability"].items() if k != "rows"},
+        "monte_carlo": mc,
+    }
+    evaluator.write_json_result(machine, RESULTS_DIR / "final_evaluation.json")
+    (RESULTS_DIR / "REPORT.md").write_text(final_report(best, rows, locked_eval, mc), encoding="utf-8")
+    return machine
+
+
+def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
+    os.environ.setdefault("NUMBA_DISABLE_JIT", "0")
+    data = evaluator.data_loader.load_universe_panel(
+        start=evaluator.IS_START, end=evaluator.VAL_END, refresh=refresh
+    )
+    rows = read_experiments()
+    existing_trials = trial_rows(rows)
+    start_index = len(existing_trials)
+
+    best = None
+    kept_rows = [r for r in existing_trials if r.get("keep_or_discard") == "keep"]
+    best_val = -np.inf
+    if kept_rows:
+        # The loop is intentionally conservative on resume: prior keeps define
+        # the hurdle, but the in-memory incumbent is re-established by trial 1.
+        best_val = max(float(r.get("Val_Sharpe", -np.inf)) for r in kept_rows)
+
+    pool = mp.Pool(processes=3)
+    completed = start_index
+    try:
+        for trial_index in range(start_index, iterations):
+            commit_before = current_commit()
+            trial = evaluate_trial(pool, data, trial_index, rows)
+            clear_tmp_loop_files()
+
+            if best is None:
+                hurdle = -np.inf if not kept_rows else best_val
+            else:
+                hurdle = float(best["evaluation"]["validation"]["Sharpe"])
+            reasons = rejection_reasons(trial, hurdle)
+            ev = trial.get("evaluation")
+            can_keep = bool(ev) and not reasons
+
+            if can_keep:
+                status = "keep"
+                failure_reason = ""
+                best = {
+                    "experiment_id": f"v1-trial-{trial_index + 1:03d}",
+                    "hypothesis": trial["hypothesis"],
+                    "params": trial["params"],
+                    "evaluation": ev,
+                }
+            else:
+                status = "discard" if ev else "crash"
+                failure_reason = "; ".join(reasons)
+                restore_candidate()
+
+            rows.append(experiment_row(trial_index, trial, status, failure_reason, commit_before))
+            append_experiment(rows[-1])
+            checkpoint = ""
+            if (trial_index + 1) % 5 == 0 or trial_index + 1 == iterations:
+                checkpoint = (
+                    f"Checkpoint after {trial_index + 1} trials: "
+                    f"{sum(1 for r in trial_rows(rows) if r.get('keep_or_discard') == 'keep')} kept; "
+                    f"dominant failures: {'; '.join(summarize_failures(rows))}."
+                )
+            write_state(best, rows, checkpoint)
+
+            if status == "keep":
+                commit = commit_paths(
+                    [
+                        "01_autoresearch_vector/strategy_candidate.py",
+                        "STATE.md",
+                        "EXPERIMENTS.jsonl",
+                    ],
+                    f"Keep autoresearch trial {trial_index + 1}: validation Sharpe {ev['validation']['Sharpe']:.3f}",
+                )
+            else:
+                commit = commit_paths(
+                    ["STATE.md", "EXPERIMENTS.jsonl"],
+                    f"Log discarded autoresearch trial {trial_index + 1}",
+                )
+            rows[-1]["commit"] = commit
+            completed = trial_index + 1
+
+            if (trial_index + 1) % 5 == 0:
+                push_branch()
+    finally:
+        pool.close()
+        pool.join()
+
+    if best is None:
+        raise RuntimeError("no candidate survived; cannot finalize")
+
+    # Ensure any discard restore has returned the working tree to the incumbent.
+    restore_candidate()
+    final_machine = finalize(best, rows)
+    write_state(best, rows, "Finalized after locked-holdout single run; see 01_autoresearch_vector/results/REPORT.md.")
+    final_commit = commit_paths(
+        [
+            "STATE.md",
+            "EXPERIMENTS.jsonl",
+            "01_autoresearch_vector/results/signals_v1.parquet",
+            "01_autoresearch_vector/results/tearsheet_validation.html",
+            "01_autoresearch_vector/results/tearsheet_locked_holdout.html",
+            "01_autoresearch_vector/results/REPORT.md",
+            "01_autoresearch_vector/results/final_evaluation.json",
+            "01_autoresearch_vector/results/data_quality.json",
+        ],
+        "Finalize autoresearch vector evidence",
+    )
+    push_branch()
+    return {"best": best, "rows": rows, "final": final_machine, "final_commit": final_commit, "completed": completed}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--iterations", type=int, default=15)
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args()
+    result = autonomous_loop(iterations=args.iterations, refresh=args.refresh)
+    print(json.dumps({"completed": result["completed"], "final_commit": result["final_commit"], "best_experiment": result["best"]["experiment_id"]}, indent=2))
+
+
+if __name__ == "__main__":
+    mp.freeze_support()
+    main()

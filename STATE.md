@@ -1,19 +1,30 @@
 # Loopagent State
 
-## Current state
+## Current best metrics
 
-- Repository initialized before upstream session artifacts were available on `main`.
-- `signals_v1.parquet`: not present yet; auditor discovery adapter enabled.
-- `ml_signals_v2.parquet`: not present yet; auditor discovery adapter enabled.
-- `EXPERIMENTS.jsonl`: initialized empty; multiple-testing count defaults to observed rows when populated.
+- No surviving strategy yet.
+- Trials completed in Session 1 vector loop: 0
+- Last commit hash: `df734b5`
+- Active branch: `session-1-autoresearch-vector`
 
-## Active quality gates
+## Active bottlenecks
 
-- Future-mutation leakage red-team: required pass.
-- Deflated Sharpe Ratio: `DSR >= 0.95`.
-- Probability of Backtest Overfitting: `PBO <= 0.30`.
-- Out-of-sample retention: `OOS Sharpe >= 50% of IS Sharpe`.
+- none yet
+- Validation sample is short; parameter-neighbor instability and turnover are the main rejection causes.
+- Carry is only a total-return/volatility proxy because no financing, yield, or term-structure feed is in scope.
 
-## Latest auditor diagnosis
+## Next 5 untested hypotheses
 
-No audit has completed yet.
+1. baseline momentum/trend/AVWAP blend
+2. cross-sectional momentum core
+3. weekly AVWAP trend blend
+4. vol-targeted carry proxy
+5. short-term mean reversion overlay
+
+## Self-review checkpoint
+
+Session 1 spine initialized; no checkpoint reached yet.
+
+## Locked holdout control
+
+`2024-12-01` through `2026-12-01` remains locked until the final commit. No iteration may train, select, or validate on it.

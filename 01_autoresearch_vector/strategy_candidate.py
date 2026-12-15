@@ -1,0 +1,133 @@
+"""Mutable strategy candidate.
+
+The autonomous loop may rewrite only the code between EVOLVE-BLOCK markers.
+Everything outside the markers is stable adapter code used by the frozen
+evaluator. Signals are end-of-day target weights; execution is deliberately
+left to evaluator.py, which shifts them by one bar and fills at the next open.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+# EVOLVE-BLOCK-START
+HYPOTHESIS = 'baseline momentum/trend/AVWAP blend'
+PARAMS = {'carry_lookback': 189,
+ 'max_gross': 1.0,
+ 'max_weight': 0.22,
+ 'min_score': 0.0,
+ 'mom_lookback': 126,
+ 'regime_strength': 0.65,
+ 'regime_vol_cap': 0.3,
+ 'regime_window': 150,
+ 'rev_lookback': 5,
+ 'smooth_span': 3,
+ 'top_n': 7,
+ 'trend_window': 100,
+ 'vol_target': 0.12,
+ 'vol_window': 42,
+ 'w_avwap': 0.25,
+ 'w_carry': 0.0,
+ 'w_momentum': 1.0,
+ 'w_reversal': 0.0,
+ 'w_trend': 0.45}
+STABILITY_PARAMS = ('mom_lookback', 'trend_window', 'vol_target', 'w_momentum', 'w_trend')
+
+
+def _xs_z(frame: pd.DataFrame) -> pd.DataFrame:
+    mean = frame.mean(axis=1)
+    std = frame.std(axis=1).replace(0.0, np.nan)
+    z = frame.sub(mean, axis=0).div(std, axis=0)
+    return z.clip(-2.5, 2.5).fillna(0.0)
+
+
+def _weekly_avwap(high: pd.DataFrame, low: pd.DataFrame, close: pd.DataFrame, volume: pd.DataFrame) -> pd.DataFrame:
+    typical = (high + low + close) / 3.0
+    pv = typical * volume
+    keys = close.index.to_period("W-SUN")
+    cum_pv = pv.groupby(keys).cumsum()
+    cum_vol = volume.replace(0.0, np.nan).groupby(keys).cumsum()
+    avwap = cum_pv / cum_vol
+    return avwap.ffill()
+
+
+def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) -> pd.DataFrame:
+    """Return causal end-of-day target weights for every column in close.
+
+    No negative indexing or forward-filled future information is used: every
+    rolling, cumulative, and exponentially weighted operation at row t consumes
+    only rows <= t.  The frozen evaluator shifts these weights by one bar.
+    """
+    p = dict(PARAMS)
+    if params:
+        p.update(params)
+
+    close = data["close"].astype(float)
+    high = data["high"].astype(float)
+    low = data["low"].astype(float)
+    volume = data["volume"].astype(float)
+    returns = close.pct_change(fill_method=None)
+
+    momentum = close / close.shift(int(p["mom_lookback"])) - 1.0
+    reversal = -(close / close.shift(int(p["rev_lookback"])) - 1.0)
+    trend = close / close.rolling(int(p["trend_window"]), min_periods=max(10, int(p["trend_window"]) // 2)).mean() - 1.0
+    avwap = _weekly_avwap(high, low, close, volume)
+    avwap_dev = close / avwap - 1.0
+    vol = returns.rolling(int(p["vol_window"]), min_periods=max(10, int(p["vol_window"]) // 2)).std() * np.sqrt(252.0)
+    carry_proxy = (close / close.shift(int(p["carry_lookback"])) - 1.0) / vol.replace(0.0, np.nan)
+
+    score = (
+        float(p["w_momentum"]) * _xs_z(momentum)
+        + float(p["w_reversal"]) * _xs_z(reversal)
+        + float(p["w_trend"]) * _xs_z(trend)
+        + float(p["w_avwap"]) * _xs_z(avwap_dev)
+        + float(p["w_carry"]) * _xs_z(carry_proxy)
+    )
+
+    spy = close["SPY"] if "SPY" in close.columns else close.iloc[:, 0]
+    spy_ret = spy.pct_change(fill_method=None)
+    market_trend = spy / spy.rolling(int(p["regime_window"]), min_periods=max(20, int(p["regime_window"]) // 2)).mean() - 1.0
+    market_vol = spy_ret.rolling(int(p["vol_window"]), min_periods=max(10, int(p["vol_window"]) // 2)).std() * np.sqrt(252.0)
+    risk_on = ((market_trend > 0.0) & (market_vol < float(p["regime_vol_cap"]))).astype(float)
+    regime_scalar = (1.0 - float(p["regime_strength"])) + float(p["regime_strength"]) * risk_on
+    regime_scalar = regime_scalar.clip(0.0, 1.0).fillna(0.0)
+
+    top_n = int(np.clip(int(p["top_n"]), 1, len(close.columns)))
+    rank = score.rank(axis=1, ascending=False, method="first")
+    selected = (rank <= top_n) & (score > float(p["min_score"]))
+    positive = score.where(selected, 0.0).clip(lower=0.0)
+    inv_vol = (1.0 / vol.replace(0.0, np.nan)).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+    alpha = positive * inv_vol.where(selected, 0.0)
+    gross_alpha = alpha.sum(axis=1)
+    weights = alpha.div(gross_alpha.replace(0.0, np.nan), axis=0).fillna(0.0)
+
+    expected_vol = (weights * vol.fillna(0.0)).sum(axis=1)
+    leverage = (float(p["vol_target"]) / expected_vol.replace(0.0, np.nan)).clip(0.0, float(p["max_gross"])).fillna(0.0)
+    weights = weights.mul(leverage * regime_scalar, axis=0)
+
+    cap = float(p["max_weight"])
+    weights = weights.clip(lower=0.0, upper=cap)
+    gross = weights.sum(axis=1)
+    overflow = gross > float(p["max_gross"])
+    if overflow.any():
+        weights.loc[overflow] = weights.loc[overflow].div(gross.loc[overflow], axis=0) * float(p["max_gross"])
+
+    span = max(1, int(p["smooth_span"]))
+    if span > 1:
+        weights = weights.ewm(span=span, adjust=False, min_periods=1).mean()
+        weights = weights.clip(lower=0.0, upper=cap)
+        gross = weights.sum(axis=1)
+        overflow = gross > float(p["max_gross"])
+        if overflow.any():
+            weights.loc[overflow] = weights.loc[overflow].div(gross.loc[overflow], axis=0) * float(p["max_gross"])
+
+    warmup = max(int(p["mom_lookback"]), int(p["trend_window"]), int(p["carry_lookback"]), int(p["regime_window"])) + 2
+    if len(weights) > warmup:
+        weights.iloc[:warmup] = 0.0
+    return weights.replace([np.inf, -np.inf], 0.0).fillna(0.0)
+# EVOLVE-BLOCK-END
+
+
+def get_params() -> dict:
+    return dict(PARAMS)

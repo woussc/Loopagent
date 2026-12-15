@@ -6,3 +6,5 @@ skfolio>=0.10
 pyarrow>=14
 pytest>=8
 yfinance>=0.2.40
+vectorbt>=0.28
+quantstats>=0.0.64
