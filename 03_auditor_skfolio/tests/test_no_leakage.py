@@ -256,3 +256,33 @@ def test_walkforward_positions_drift_between_scheduled_rebalances() -> None:
     )
     nonzero_turnover_positions = np.flatnonzero(path["turnover"].to_numpy(dtype=float) > 0.0)
     assert nonzero_turnover_positions.tolist() == [40, 50, 60]
+
+
+def test_rebalance_fees_reduce_net_equity_denominator_in_position_drift() -> None:
+    rng = np.random.default_rng(9917)
+    dates = pd.bdate_range("2022-01-03", periods=65)
+    returns = pd.DataFrame(
+        rng.normal(0.003, 0.01, (65, 3)),
+        index=dates,
+        columns=["A", "B", "C"],
+    )
+    _free_pnl, free_path = walkforward_allocate(
+        returns,
+        InverseVolatility(),
+        train_window=40,
+        rebalance_every=10,
+        cost_bps=0.0,
+    )
+    _cost_pnl, cost_path = walkforward_allocate(
+        returns,
+        InverseVolatility(),
+        train_window=40,
+        rebalance_every=10,
+        cost_bps=5.0,
+    )
+    assets = list(returns.columns)
+    after_first_rebalance = 41
+    assert (
+        cost_path[assets].iloc[after_first_rebalance].sum()
+        > free_path[assets].iloc[after_first_rebalance].sum()
+    )

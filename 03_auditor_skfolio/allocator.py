@@ -270,7 +270,9 @@ def walkforward_allocate(
     # rebalance timestamps avoids implying cost-free daily rebalancing.
     position = np.zeros(returns.shape[1])
     gross_pnl = np.zeros(n_obs)
+    net_pnl = np.zeros(n_obs)
     turnover = np.zeros(n_obs)
+    cost_rate = float(cost_bps) / 10_000.0
 
     for t in range(n_obs):
         if t >= train_window and (t - train_window) % rebalance_every == 0:
@@ -285,15 +287,18 @@ def walkforward_allocate(
         weights_path.iloc[t] = position
         leverage_path.iloc[t] = float(np.abs(position).sum())
         gross_pnl[t] = float(np.dot(position, values[t]))
+        net_pnl[t] = gross_pnl[t] - turnover[t] * cost_rate
 
-        portfolio_return = gross_pnl[t]
+        # Weights are fractions of net equity.  Fees paid on a rebalance reduce
+        # the equity denominator, so using the gross denominator would understate
+        # the next day's risky weights and the turnover needed to correct them.
+        portfolio_return = net_pnl[t]
         if abs(1.0 + portfolio_return) > 1e-12:
             position = position * (1.0 + values[t]) / (1.0 + portfolio_return)
         else:
             position = np.zeros_like(position)
 
-    cost_rate = float(cost_bps) / 10_000.0
-    net = gross_pnl - turnover * cost_rate
+    net = net_pnl
     result = pd.Series(net, index=returns.index, name="net_return")
     diagnostics = weights_path.copy()
     diagnostics["turnover"] = turnover
