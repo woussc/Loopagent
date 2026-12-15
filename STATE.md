@@ -23,16 +23,16 @@
 
 ## Latest auditor diagnosis
 
-- Last run: `2026-12-15T16:45:48Z`
+- Last run: `2026-12-15T16:56:41Z`
 - Track A leakage red-team: `PASS`
-- Track B overfit gate: `FAIL`; DSR `0.973`, PBO `0.071`, retention `-19.5%`, N_trials `31`
+- Track B overfit gate: `FAIL`; DSR `0.973`, PBO `0.214`, retention `-19.5%`, N_trials `31`
 - Track C allocator loop: approved `none`; rejected `inverse_volatility, distributionally_robust_cvar, hierarchical_risk_parity, nested_clusters_cvar`
-- Data provenance: `asset-cache`
+- Data provenance: `asset-yfinance`
 
 ### Root-cause feedback for future loops
 - Overfit gate rejection: locked-holdout Sharpe retention -19.5% below 50% (selection-window Sharpe 1.24, locked holdout -0.24)
-- `inverse_volatility`: crisis regime weakness: 2020 Sharpe 2.04, 2022 Sharpe -2.17
-- `distributionally_robust_cvar`: crisis regime weakness: 2020 Sharpe 0.76, 2022 Sharpe -1.75
+- `inverse_volatility`: crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19
+- `distributionally_robust_cvar`: crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78
 - `hierarchical_risk_parity`: passed allocator stress/tail diagnostics
 - `nested_clusters_cvar`: passed allocator stress/tail diagnostics
 

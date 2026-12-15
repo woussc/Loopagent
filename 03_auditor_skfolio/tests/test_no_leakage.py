@@ -22,7 +22,10 @@ from allocator import (
     causal_momentum_signals,
     point_in_time_causal_ohlcv_weights,
     point_in_time_inverse_vol_weights,
+    walkforward_allocate,
 )
+from data_adapter import max_experiment_count
+from skfolio.optimization import InverseVolatility
 
 
 def make_ohlcv(n: int = 180, seed: int = 73003) -> pd.DataFrame:
@@ -210,3 +213,46 @@ def test_session1_upstream_signals_are_bit_identical_when_future_rows_mutate(
         baseline.loc[:as_of].to_numpy(dtype=np.float64),
         observed.loc[:as_of].to_numpy(dtype=np.float64),
     )
+
+
+def test_parameterized_upstream_log_wins_over_bookkeeping_count_tie(tmp_path: Path) -> None:
+    bookkeeping = tmp_path / "EXPERIMENTS.jsonl"
+    upstream_dir = tmp_path / "upstream"
+    upstream_dir.mkdir()
+    upstream = upstream_dir / "EXPERIMENTS.jsonl"
+    bookkeeping.write_text(
+        '{"event":"hostile_audit_completed","n_trials":31}\n',
+        encoding="utf-8",
+    )
+    upstream.write_text(
+        '{"experiment_id":"trial-1","N_trials_cumulative":31,"params":{"x":1}}\n',
+        encoding="utf-8",
+    )
+    count, selected = max_experiment_count([bookkeeping, upstream])
+    assert count == 31
+    assert selected == upstream
+
+
+def test_walkforward_positions_drift_between_scheduled_rebalances() -> None:
+    rng = np.random.default_rng(9917)
+    dates = pd.bdate_range("2022-01-03", periods=65)
+    returns = pd.DataFrame(
+        rng.normal(0.003, 0.01, (65, 3)),
+        index=dates,
+        columns=["A", "B", "C"],
+    )
+    _pnl, path = walkforward_allocate(
+        returns,
+        InverseVolatility(),
+        train_window=40,
+        rebalance_every=10,
+    )
+    assets = list(returns.columns)
+    first_rebalance = 40
+    assert path["turnover"].iloc[first_rebalance] > 0.0
+    assert not np.allclose(
+        path[assets].iloc[first_rebalance].to_numpy(dtype=float),
+        path[assets].iloc[first_rebalance + 1].to_numpy(dtype=float),
+    )
+    nonzero_turnover_positions = np.flatnonzero(path["turnover"].to_numpy(dtype=float) > 0.0)
+    assert nonzero_turnover_positions.tolist() == [40, 50, 60]
