@@ -951,6 +951,8 @@ def qlib_topk_backtest(signal: pd.Series, start: str, end: str) -> tuple[dict, p
     # Qlib represents each daily step as [day, next_day).  When the requested
     # end is the final available calendar row, step through the penultimate row
     # so the last step still terminates on the requested final trading day.
+    from qlib.data import D
+
     calendar = list(D.calendar(start_time=start, end_time=end))
     execution_end = end
     if calendar and pd.Timestamp(calendar[-1]) == pd.Timestamp(end) and len(calendar) > 1:
