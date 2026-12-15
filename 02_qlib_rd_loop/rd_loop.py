@@ -948,9 +948,16 @@ def qlib_topk_backtest(signal: pd.Series, start: str, end: str) -> tuple[dict, p
     if list(sig.index.names) == ["instrument", "datetime"]:
         sig = sig.swaplevel().sort_index()
     strategy = TopkDropoutStrategy(signal=sig, topk=10, n_drop=2, method_sell="bottom", method_buy="top")
+    # Qlib represents each daily step as [day, next_day).  When the requested
+    # end is the final available calendar row, step through the penultimate row
+    # so the last step still terminates on the requested final trading day.
+    calendar = list(D.calendar(start_time=start, end_time=end))
+    execution_end = end
+    if calendar and pd.Timestamp(calendar[-1]) == pd.Timestamp(end) and len(calendar) > 1:
+        execution_end = str(pd.Timestamp(calendar[-2]).date())
     report, positions = backtest_daily(
         start_time=start,
-        end_time=end,
+        end_time=execution_end,
         strategy=strategy,
         account=1_000_000,
         benchmark="SPY",
@@ -981,6 +988,8 @@ def qlib_topk_backtest(signal: pd.Series, start: str, end: str) -> tuple[dict, p
         "close_cost": 0.001,
         "days": int(len(ret)),
         "positions_end": int(len(positions)) if positions is not None else None,
+        "requested_end": end,
+        "execution_end": execution_end,
     }
     return metrics, report
 
