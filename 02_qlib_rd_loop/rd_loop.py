@@ -1,0 +1,1061 @@
+"""Autonomous Qlib/RD-Agent-style factor mining and tabular ML loop.
+
+Architecture follows RD-Agent(Q)'s alternating loop:
+
+    Researcher proposal -> implementation/query -> validation backtest metrics
+    -> self-audit feedback -> next-round proposals.
+
+Qlib supplies binary storage, expression evaluation, Alpha158, and portfolio
+backtesting.  The machine-learning layer is deliberately CPU-tabular only
+(LightGBM and Ridge); no zero-shot time-series foundation model is used.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import types
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+try:
+    from evolved_factors import FactorSpec, catalog_by_round, factor_catalog, validate_unique_names
+except ImportError:  # direct execution from repository root
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from evolved_factors import FactorSpec, catalog_by_round, factor_catalog, validate_unique_names
+
+TRAIN_START = "2015-01-01"
+TRAIN_END = "2021-12-31"
+VALID_START = "2022-01-01"
+VALID_END = "2024-11-30"
+HOLDOUT_START = "2024-12-01"
+HOLDOUT_END = "2026-12-01"
+FULL_START = TRAIN_START
+FULL_END = HOLDOUT_END
+BURNIN_START = "2020-09-01"
+LABEL_EXPR = "Ref($close, -2)/Ref($close, -1) - 1"
+RANDOM_SEED = 734
+
+MIN_ABS_RANKIC = 0.02
+MIN_ICIR = 0.30
+MAX_EXISTING_CORR = 0.70
+MIN_COVERAGE = 0.80
+
+ROOT = Path(__file__).resolve().parents[1]
+LOOP_DIR = Path(__file__).resolve().parent
+RESULTS_DIR = LOOP_DIR / "results"
+SCRATCH_DIR = LOOP_DIR / "scratch"
+CACHE_DIR = LOOP_DIR / "data" / "cache"
+EXPERIMENTS_PATH = ROOT / "EXPERIMENTS.jsonl"
+STATE_PATH = ROOT / "STATE.md"
+REPORT_PATH = LOOP_DIR / "REPORT.md"
+LEADERBOARD_PATH = RESULTS_DIR / "factors_leaderboard.json"
+SIGNALS_PATH = RESULTS_DIR / "ml_signals_v2.parquet"
+HOLDOUT_LOCK = RESULTS_DIR / "HOLDOUT_LOCK"
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def as_jsonable(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {str(k): as_jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [as_jsonable(v) for v in obj]
+    if isinstance(obj, (np.integer,)):
+        return int(obj)
+    if isinstance(obj, (np.floating,)):
+        return float(obj)
+    if isinstance(obj, (np.ndarray,)):
+        return obj.tolist()
+    if isinstance(obj, (pd.Timestamp, datetime)):
+        return obj.isoformat()
+    if pd.isna(obj) if not isinstance(obj, (list, tuple, dict, np.ndarray)) else False:
+        return None
+    return obj
+
+
+def append_experiment(event: dict) -> None:
+    event = as_jsonable(event)
+    event.setdefault("timestamp", utc_now())
+    with EXPERIMENTS_PATH.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(event, sort_keys=True) + "\n")
+
+
+def read_experiments() -> list[dict]:
+    if not EXPERIMENTS_PATH.exists():
+        return []
+    rows = []
+    for line in EXPERIMENTS_PATH.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    return rows
+
+
+def init_qlib(qlib_dir: Path):
+    import qlib
+
+    qlib.init(provider_uri=str(qlib_dir.resolve()), region="us", kernels=1)
+
+
+def normalize_panel(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalize Qlib output to a sorted (datetime, instrument) MultiIndex."""
+    if df.empty:
+        return df
+    out = df.copy()
+    if list(out.index.names) == ["instrument", "datetime"]:
+        out = out.swaplevel(0, 1)
+    elif list(out.index.names) != ["datetime", "instrument"]:
+        names = list(out.index.names)
+        if "datetime" in names and "instrument" in names:
+            out = out.reorder_levels(["datetime", "instrument"])
+    return out.sort_index()
+
+
+def fetch_expression(expression: str, start: str, end: str) -> pd.DataFrame:
+    from qlib.data import D
+
+    raw = D.features(D.instruments("all"), [expression], start_time=start, end_time=end)
+    panel = normalize_panel(raw)
+    if panel.empty:
+        return panel
+    panel.columns = ["value"]
+    return panel
+
+
+def fetch_expressions(expressions: list[str], names: list[str], start: str, end: str) -> pd.DataFrame:
+    from qlib.data import D
+
+    raw = D.features(D.instruments("all"), expressions, start_time=start, end_time=end)
+    panel = normalize_panel(raw)
+    if panel.empty:
+        return panel
+    panel.columns = names
+    return panel
+
+
+def panel_to_long(panel: pd.DataFrame, value_col: str = "value") -> pd.DataFrame:
+    out = panel.reset_index()
+    return out[["datetime", "instrument", value_col]].copy()
+
+
+def leakage_scan(expression: str) -> list[str]:
+    reasons = []
+    if re.search(r"Ref\s*\(\s*[^,]+,\s*-\s*\d+", expression, flags=re.IGNORECASE):
+        reasons.append("future_reference_negative_lag")
+    banned = ["ffill", "forward_fill", "fillna", "shift(-", "future"]
+    lowered = expression.lower().replace(" ", "")
+    for token in banned:
+        if token in lowered:
+            reasons.append(f"forbidden_leakage_token:{token}")
+    return reasons
+
+
+def daily_rank_ic(frame: pd.DataFrame, value_col: str, label_col: str = "label") -> pd.Series:
+    def one_day(g: pd.DataFrame) -> float:
+        if len(g) < 10 or g[value_col].nunique() < 2 or g[label_col].nunique() < 2:
+            return np.nan
+        return float(g[value_col].rank().corr(g[label_col].rank()))
+
+    return frame.groupby("datetime", group_keys=False).apply(one_day).dropna()
+
+
+def rank_ic_metrics(pred: pd.Series, labels: pd.Series) -> dict:
+    pred = pred.rename("value")
+    labels = labels.rename("label")
+    joined = pd.concat([pred, labels], axis=1, join="inner").dropna().reset_index()
+    if joined.empty:
+        return {"rank_ic": np.nan, "icir": np.nan, "ic_mean_daily": np.nan, "obs": 0}
+    ics = daily_rank_ic(joined, "value", "label")
+    std = float(ics.std(ddof=1)) if len(ics) > 1 else np.nan
+    mean = float(ics.mean()) if len(ics) else np.nan
+    return {
+        "rank_ic": mean,
+        "ic_mean_daily": mean,
+        "icir": float(mean / std) if std and np.isfinite(std) and std > 0 else np.nan,
+        "icir_annualized": float(mean / std * np.sqrt(252)) if std and np.isfinite(std) and std > 0 else np.nan,
+        "ic_days": int(len(ics)),
+        "obs": int(len(joined)),
+    }
+
+
+def evaluate_candidate_worker(payload: dict) -> dict:
+    """Coder/Tester worker: materialize one Qlib expression and score validation."""
+    started = time.time()
+    spec = payload["spec"]
+    qlib_dir = Path(payload["qlib_dir"])
+    scratch_dir = Path(payload["scratch_dir"])
+    result = {
+        "factor": spec,
+        "round": spec["round_hint"],
+        "agent": "coder_tester_worker",
+        "started_at": utc_now(),
+        "status": "error",
+        "rejection_reasons": [],
+    }
+    try:
+        static_reasons = leakage_scan(spec["expression"])
+        if static_reasons:
+            result["status"] = "rejected"
+            result["rejection_reasons"] = static_reasons
+            result["error"] = "static leakage audit failed"
+            return result
+
+        init_qlib(qlib_dir)
+        factor = fetch_expression(spec["expression"], BURNIN_START, VALID_END)
+        label = fetch_expression(LABEL_EXPR, BURNIN_START, VALID_END)
+        if factor.empty or label.empty:
+            raise ValueError("empty factor or label panel")
+
+        f = panel_to_long(factor, "value")
+        y = panel_to_long(label, "value").rename(columns={"value": "label"})
+        f = f[(f["datetime"] >= VALID_START) & (f["datetime"] <= VALID_END)]
+        y = y[(y["datetime"] >= VALID_START) & (y["datetime"] <= VALID_END)]
+        merged = f.merge(y, on=["datetime", "instrument"], how="inner")
+        total_rows = int(len(merged))
+        nan_rows = int(merged[["value", "label"]].isna().any(axis=1).sum())
+        merged = merged.replace([np.inf, -np.inf], np.nan).dropna(subset=["value", "label"])
+        if merged.empty:
+            raise ValueError("no finite validation observations")
+
+        coverage = float(len(merged) / total_rows) if total_rows else 0.0
+        ics = daily_rank_ic(merged, "value", "label")
+        ic_mean = float(ics.mean()) if len(ics) else np.nan
+        ic_std = float(ics.std(ddof=1)) if len(ics) > 1 else np.nan
+        icir = float(ic_mean / ic_std) if ic_std and np.isfinite(ic_std) and ic_std > 0 else np.nan
+
+        wide = merged.pivot(index="datetime", columns="instrument", values="value").sort_index()
+        ranks = wide.rank(axis=1, pct=True)
+        turnover = float(ranks.diff().abs().mean(axis=1).mean())
+
+        scratch_dir.mkdir(parents=True, exist_ok=True)
+        scratch_path = scratch_dir / f"{spec['name']}.parquet"
+        merged[["datetime", "instrument", "value"]].to_parquet(scratch_path, index=False)
+
+        result.update(
+            {
+                "status": "tested",
+                "metrics": {
+                    "rank_ic": ic_mean,
+                    "abs_rank_ic": abs(ic_mean) if np.isfinite(ic_mean) else np.nan,
+                    "icir": icir,
+                    "icir_oriented": float(abs(ic_mean) / ic_std) if ic_std and np.isfinite(ic_std) and ic_std > 0 else np.nan,
+                    "icir_annualized": float(icir * np.sqrt(252)) if np.isfinite(icir) else np.nan,
+                    "ic_std": ic_std,
+                    "ic_days": int(len(ics)),
+                    "turnover": turnover,
+                    "coverage": coverage,
+                    "nan_rows_dropped": nan_rows,
+                    "observations": int(len(merged)),
+                },
+                "scratch_path": str(scratch_path),
+                "runtime_seconds": round(time.time() - started, 3),
+            }
+        )
+    except Exception as exc:
+        result["error"] = str(exc)
+        result["rejection_reasons"] = ["execution_error"]
+        result["runtime_seconds"] = round(time.time() - started, 3)
+    return as_jsonable(result)
+
+
+class ResearcherAgent:
+    """Information-seeking proposal agent backed by public literature metadata.
+
+    The catalog supplies precise implementations; arXiv metadata retrieval is an
+    explicit information-seeking step whose results are recorded in each round's
+    experiment event.  Network failure is non-fatal because the curated public
+    literature citations remain available locally.
+    """
+
+    QUERIES = [
+        "cross-sectional stock return factors volume price",
+        "realized skewness asset pricing returns",
+        "Amihud illiquidity momentum reversal",
+        "overnight intraday returns stock market",
+    ]
+
+    def __init__(self, results_dir: Path):
+        self.results_dir = results_dir
+        self.notes_path = results_dir / "research_notes.json"
+        self.rounds = catalog_by_round()
+
+    def seek_publications(self) -> list[dict]:
+        if self.notes_path.exists():
+            try:
+                return json.loads(self.notes_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        notes = []
+        for query in self.QUERIES:
+            entry = {"query": query, "status": "not_attempted", "results": []}
+            try:
+                params = urllib.parse.urlencode({"search_query": f"all:{query}", "start": 0, "max_results": 3})
+                url = "https://export.arxiv.org/api/query?" + params
+                with urllib.request.urlopen(url, timeout=8) as resp:
+                    root = ET.fromstring(resp.read())
+                ns = {"a": "http://www.w3.org/2005/Atom"}
+                papers = []
+                for item in root.findall("a:entry", ns):
+                    title = " ".join((item.findtext("a:title", default="", namespaces=ns) or "").split())
+                    link = item.findtext("a:id", default="", namespaces=ns)
+                    published = item.findtext("a:published", default="", namespaces=ns)
+                    if title:
+                        papers.append({"title": title, "url": link, "published": published})
+                entry.update({"status": "ok", "results": papers})
+            except Exception as exc:
+                entry.update({"status": "unavailable", "error": str(exc)})
+            notes.append(entry)
+        self.results_dir.mkdir(parents=True, exist_ok=True)
+        self.notes_path.write_text(json.dumps(notes, indent=2), encoding="utf-8")
+        return notes
+
+    @staticmethod
+    def family_feedback(trials: list[dict]) -> dict:
+        scores: dict[str, list[float]] = {}
+        for trial in trials:
+            metrics = trial.get("metrics") or {}
+            score = metrics.get("icir")
+            family = (trial.get("factor") or {}).get("family")
+            if family and score is not None and np.isfinite(score):
+                scores.setdefault(family, []).append(abs(float(score)))
+        return {family: float(np.mean(vals)) for family, vals in scores.items()}
+
+    def propose(self, round_idx: int, prior_trials: list[dict]) -> tuple[list[FactorSpec], dict]:
+        proposals = list(self.rounds[round_idx])
+        feedback = self.family_feedback(prior_trials)
+        publications = self.seek_publications() if round_idx in {1, 3, 5} else []
+        rationale = {
+            "round": round_idx,
+            "family_feedback": feedback,
+            "publication_queries": publications,
+            "proposal_policy": (
+                "Round templates preserve forced exploration across families; family feedback is logged "
+                "and used by later model combination rather than censoring exploration prematurely."
+            ),
+        }
+        return proposals, rationale
+
+
+def max_existing_correlation(candidate_path: Path, kept: list[dict]) -> tuple[float, str | None]:
+    if not kept or not str(candidate_path) or not candidate_path.is_file():
+        return 0.0, None
+    cand = pd.read_parquet(candidate_path).rename(columns={"value": "candidate"})
+    max_corr = 0.0
+    max_name = None
+    for row in kept:
+        path = Path(row["scratch_path"])
+        if not path.exists():
+            continue
+        other = pd.read_parquet(path).rename(columns={"value": "existing"})
+        merged = cand.merge(other, on=["datetime", "instrument"], how="inner").replace([np.inf, -np.inf], np.nan).dropna()
+        if len(merged) < 100:
+            continue
+        corr = float(merged["candidate"].corr(merged["existing"], method="spearman"))
+        if np.isfinite(corr) and abs(corr) > max_corr:
+            max_corr = abs(corr)
+            max_name = row["factor"]["name"]
+    return max_corr, max_name
+
+
+def self_audit(result: dict, kept: list[dict]) -> dict:
+    """Reject weak, redundant, leaky, or poorly covered candidates."""
+    audited = dict(result)
+    reasons = list(result.get("rejection_reasons") or [])
+    metrics = result.get("metrics") or {}
+    if result.get("status") == "error":
+        reasons.append("execution_error")
+    rank_ic = metrics.get("rank_ic", np.nan)
+    icir = metrics.get("icir_oriented", metrics.get("icir", np.nan))
+    coverage = metrics.get("coverage", 0.0)
+    if not np.isfinite(rank_ic) or abs(rank_ic) <= MIN_ABS_RANKIC:
+        reasons.append(f"abs_rank_ic<={MIN_ABS_RANKIC}")
+    if not np.isfinite(icir) or icir <= MIN_ICIR:
+        reasons.append(f"icir<={MIN_ICIR}")
+    if coverage < MIN_COVERAGE:
+        reasons.append(f"coverage<{MIN_COVERAGE}")
+
+    corr, corr_with = max_existing_correlation(Path(result.get("scratch_path", "")), kept)
+    metrics["max_existing_corr"] = corr
+    metrics["max_existing_corr_with"] = corr_with
+    if corr >= MAX_EXISTING_CORR:
+        reasons.append(f"corr>={MAX_EXISTING_CORR}:{corr_with}")
+
+    # Unique while preserving order.
+    reasons = list(dict.fromkeys(reasons))
+    audited["metrics"] = metrics
+    audited["rejection_reasons"] = reasons
+    audited["status"] = "rejected" if reasons else "kept"
+    audited["audit_agent"] = "self_audit"
+    audited["audited_at"] = utc_now()
+    return as_jsonable(audited)
+
+
+def flatten_alpha158(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    if isinstance(df.columns, pd.MultiIndex):
+        out = df.copy()
+        out.columns = [c[1] if isinstance(c, tuple) and len(c) > 1 else str(c) for c in out.columns]
+    else:
+        out = df.copy()
+    feature_cols = [c for c in out.columns if c != "LABEL0"]
+    out = out.drop(columns=["LABEL0"], errors="ignore")
+    return out, feature_cols
+
+
+def load_alpha158(qlib_dir: Path, refresh: bool = False) -> tuple[pd.DataFrame, list[str]]:
+    cache = CACHE_DIR / "alpha158_full.pkl"
+    if cache.exists() and not refresh:
+        df = pd.read_pickle(cache)
+        return flatten_alpha158(df)
+
+    from qlib.contrib.data.handler import Alpha158
+
+    init_qlib(qlib_dir)
+    handler = Alpha158(
+        instruments="all",
+        start_time=FULL_START,
+        end_time=FULL_END,
+        fit_start_time=TRAIN_START,
+        fit_end_time=TRAIN_END,
+    )
+    raw = handler.fetch(col_set=["feature", "label"])
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    raw.to_pickle(cache)
+    return flatten_alpha158(raw)
+
+
+def fetch_forward_labels() -> pd.Series:
+    label = fetch_expression(LABEL_EXPR, FULL_START, FULL_END)
+    return label["value"].rename("label")
+
+
+def zscore_cross_section(frame: pd.DataFrame) -> pd.DataFrame:
+    x = frame.replace([np.inf, -np.inf], np.nan).astype(np.float32)
+    means = x.groupby(level="datetime").transform("mean")
+    stds = x.groupby(level="datetime").transform("std").replace(0, np.nan)
+    z = (x - means) / stds
+    return z.replace([np.inf, -np.inf], np.nan).fillna(0.0).astype(np.float32)
+
+
+def split_mask(index: pd.MultiIndex, start: str, end: str) -> np.ndarray:
+    dt = index.get_level_values("datetime")
+    return np.asarray((dt >= pd.Timestamp(start)) & (dt <= pd.Timestamp(end)))
+
+
+def prepare_model_data(alpha: pd.DataFrame, feature_cols: list[str], extra: pd.DataFrame | None = None) -> dict:
+    labels = fetch_forward_labels()
+    data = alpha.copy()
+    if extra is not None and not extra.empty:
+        overlap = [c for c in extra.columns if c in data.columns]
+        if overlap:
+            extra = extra.drop(columns=overlap)
+        data = data.join(extra, how="left")
+        feature_cols = feature_cols + [c for c in extra.columns if c not in feature_cols]
+    data = data.join(labels, how="inner")
+    data = data.replace([np.inf, -np.inf], np.nan)
+    data = data.dropna(subset=["label"])
+
+    raw_y = data["label"].astype(np.float32)
+    y_mean = raw_y.groupby(level="datetime").transform("mean")
+    y_std = raw_y.groupby(level="datetime").transform("std").replace(0, np.nan)
+    y_z = ((raw_y - y_mean) / y_std).fillna(0.0).astype(np.float32)
+
+    x_raw = data[feature_cols]
+    x_z = zscore_cross_section(x_raw)
+    idx = data.index
+    parts = {
+        "index": idx,
+        "X": x_z,
+        "y_z": y_z,
+        "y_raw": raw_y,
+        "feature_cols": feature_cols,
+        "train": split_mask(idx, TRAIN_START, TRAIN_END),
+        "valid": split_mask(idx, VALID_START, VALID_END),
+        "holdout": split_mask(idx, HOLDOUT_START, HOLDOUT_END),
+    }
+    return parts
+
+
+def prediction_frame(index: pd.MultiIndex, values: np.ndarray, name: str) -> pd.Series:
+    return pd.Series(values, index=index, name=name)
+
+
+def fit_tabular_models(Xtr, ytr, Xv, yv) -> dict:
+    from sklearn.linear_model import Ridge
+    import lightgbm as lgb
+
+    Xtr_arr = np.ascontiguousarray(np.asarray(Xtr), dtype=np.float32)
+    ytr_arr = np.ascontiguousarray(np.asarray(ytr), dtype=np.float32)
+    Xv_arr = np.ascontiguousarray(np.asarray(Xv), dtype=np.float32)
+    yv_arr = np.ascontiguousarray(np.asarray(yv), dtype=np.float32)
+
+    ridge = Ridge(alpha=10.0, random_state=RANDOM_SEED)
+    ridge.fit(Xtr_arr, ytr_arr)
+
+    gbm = lgb.LGBMRegressor(
+        objective="regression",
+        n_estimators=600,
+        learning_rate=0.04,
+        num_leaves=64,
+        max_depth=-1,
+        subsample=0.85,
+        colsample_bytree=0.75,
+        reg_lambda=8.0,
+        min_child_samples=80,
+        n_jobs=max(1, min(8, os.cpu_count() or 1)),
+        random_state=RANDOM_SEED,
+    )
+    gbm.fit(
+        Xtr_arr,
+        ytr_arr,
+        eval_set=[(Xv_arr, yv_arr)],
+        eval_metric="l2",
+        callbacks=[lgb.early_stopping(80, verbose=False), lgb.log_evaluation(0)],
+    )
+    return {"ridge": ridge, "lightgbm": gbm}
+
+
+def ensemble_predictions(models: dict, X) -> pd.DataFrame:
+    X_arr = np.ascontiguousarray(np.asarray(X), dtype=np.float32)
+    pred = pd.DataFrame(index=np.arange(len(X_arr)))
+    pred["ridge"] = models["ridge"].predict(X_arr)
+    pred["lightgbm"] = models["lightgbm"].predict(X_arr)
+    # Validation-agnostic fixed weighting keeps model selection simple and auditable;
+    # LightGBM receives more weight because it can model nonlinear interactions.
+    pred["ensemble"] = 0.35 * pred["ridge"] + 0.65 * pred["lightgbm"]
+    return pred
+
+
+def evaluate_predictions(index: pd.MultiIndex, preds: pd.DataFrame, y_raw: pd.Series, split: str, mask: np.ndarray) -> dict:
+    out = {}
+    split_index = index[mask]
+    split_y = y_raw.iloc[np.where(mask)[0]]
+    for col in preds.columns:
+        series = prediction_frame(split_index, preds.loc[np.where(mask)[0], col].to_numpy(), col)
+        out[col] = rank_ic_metrics(series, split_y)
+    out["split"] = split
+    return out
+
+
+def baseline_alpha158(qlib_dir: Path) -> dict:
+    started = time.time()
+    alpha, feature_cols = load_alpha158(qlib_dir)
+    init_qlib(qlib_dir)
+    parts = prepare_model_data(alpha, feature_cols)
+    X, y_z, y_raw = parts["X"], parts["y_z"], parts["y_raw"]
+    tr, va = parts["train"], parts["valid"]
+    Xtr, ytr = X.iloc[tr], y_z.iloc[tr]
+    Xv, yv = X.iloc[va], y_z.iloc[va]
+    models = fit_tabular_models(Xtr, ytr, Xv, yv)
+    pred_all = ensemble_predictions(models, X)
+    valid_metrics = evaluate_predictions(parts["index"], pred_all, y_raw, "validation", va)
+    result = {
+        "event": "alpha158_baseline",
+        "session": "session-2-qlib-rd-loop",
+        "features": len(feature_cols),
+        "train_rows": int(tr.sum()),
+        "validation_rows": int(va.sum()),
+        "validation_metrics": valid_metrics,
+        "lightgbm_best_iteration": int(getattr(models["lightgbm"], "best_iteration_", 0) or 0),
+        "runtime_seconds": round(time.time() - started, 3),
+    }
+    append_experiment(result)
+    return result
+
+
+def update_leaderboard(kept: list[dict], rounds: list[dict], extra: dict | None = None) -> dict:
+    leaderboard = {
+        "generated_at": utc_now(),
+        "audit_thresholds": {
+            "min_abs_rank_ic": MIN_ABS_RANKIC,
+            "min_icir": MIN_ICIR,
+            "max_existing_corr": MAX_EXISTING_CORR,
+            "min_coverage": MIN_COVERAGE,
+        },
+        "kept_count": len(kept),
+        "kept_factors": kept,
+        "rounds": rounds,
+    }
+    if extra:
+        leaderboard.update(extra)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    LEADERBOARD_PATH.write_text(json.dumps(as_jsonable(leaderboard), indent=2), encoding="utf-8")
+    return leaderboard
+
+
+def update_state(rounds: list[dict], kept: list[dict], final: dict | None = None) -> None:
+    lines = [
+        "# Loopagent State",
+        "",
+        "## Current state",
+        "",
+        "- Branch: `session-2-qlib-rd-loop`.",
+        "- Qlib dataset: 30 liquid US ETFs + 30 large-cap liquid equities, adjusted daily OHLCV, 2015-01-02 through 2026-12-01.",
+        "- `ml_signals_v2.parquet`: " + ("present in `02_qlib_rd_loop/results/`." if SIGNALS_PATH.exists() else "not present yet."),
+        "- `EXPERIMENTS.jsonl`: append-only trial ledger; rejected and kept trials are both retained.",
+        "",
+        "## Active quality gates",
+        "",
+        "- Future-mutation leakage red-team: required pass.",
+        "- Deflated Sharpe Ratio: `DSR >= 0.95` (independent auditor stage).",
+        "- Probability of Backtest Overfitting: `PBO <= 0.30` (independent auditor stage).",
+        "- Out-of-sample retention: `OOS Sharpe >= 50% of IS Sharpe` (independent auditor stage).",
+        "",
+        "## Temporal governance",
+        "",
+        f"- Train: {TRAIN_START} through {TRAIN_END}.",
+        f"- Validation: {VALID_START} through {VALID_END}.",
+        f"- Locked holdout: {HOLDOUT_START} through {HOLDOUT_END}; evaluate once only after model selection is frozen.",
+        "- No forward filling or negative-lag factor references are permitted.",
+        "",
+        "## Autonomous R&D progress",
+        "",
+        f"- Completed rounds: {len(rounds)} / 5.",
+        f"- Trials completed: {sum(r.get('trials', 0) for r in rounds)} / 50.",
+        f"- Kept factors: {len(kept)}.",
+    ]
+    if rounds:
+        latest = rounds[-1]
+        lines.append(f"- Latest round: {latest.get('round')} kept={latest.get('kept')} rejected={latest.get('rejected')}.")
+    if final:
+        lines.extend([
+            "",
+            "## Locked holdout",
+            "",
+            "- Locked holdout evaluation has been executed once and frozen.",
+            f"- Net annualized return: {final.get('backtest', {}).get('annualized_return_net', 'n/a')}",
+            f"- Net Sharpe: {final.get('backtest', {}).get('sharpe_net', 'n/a')}",
+        ])
+    lines.extend(["", "## Latest auditor diagnosis", "", "Independent auditor has not run yet.", ""])
+    STATE_PATH.write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], final: dict | None = None) -> None:
+    lines = [
+        "# Qlib RD-Agent-Style Autonomous Factor-Mining Report",
+        "",
+        "## Method",
+        "",
+        "- Data: public adjusted daily OHLCV ingested directly into Qlib binary format; no official Qlib demo dataset.",
+        "- Reference architecture: alternating hypothesis/proposal, implementation, validation measurement, audit feedback, and iterative evolution patterned after RD-Agent(Q).",
+        "- Baseline: Qlib `Alpha158` features with CPU tabular LightGBM and Ridge.",
+        "- Factor evaluation: validation-only cross-sectional RankIC, ICIR, rank turnover, coverage, leakage scan, and maximum Spearman correlation with already accepted factors.",
+        "- Locked holdout is evaluated exactly once after model selection, using Qlib `TopkDropoutStrategy` with 10 bps cost on open and close.",
+        "",
+        "## Temporal splits",
+        "",
+        "| split | start | end | use |",
+        "|---|---:|---:|---|",
+        f"| train | {TRAIN_START} | {TRAIN_END} | model fitting |",
+        f"| validation | {VALID_START} | {VALID_END} | factor audit, early stopping, permutation pruning |",
+        f"| locked holdout | {HOLDOUT_START} | {HOLDOUT_END} | one final evaluation |",
+        "",
+    ]
+    if baseline:
+        vm = baseline.get("validation_metrics", {})
+        lines.extend([
+            "## Alpha158 baseline",
+            "",
+            "| model | validation RankIC | validation ICIR | observations |",
+            "|---|---:|---:|---:|",
+        ])
+        for model in ["ridge", "lightgbm", "ensemble"]:
+            m = vm.get(model, {})
+            lines.append(f"| {model} | {m.get('rank_ic', float('nan')):.4f} | {m.get('icir', float('nan')):.4f} | {m.get('obs', 0)} |")
+        lines.append("")
+    lines.extend([
+        "## Evolution rounds",
+        "",
+        "| round | trials | kept | rejected | mean |RankIC| |",
+        "|---:|---:|---:|---:|---:|",
+    ])
+    for r in rounds:
+        lines.append(f"| {r.get('round')} | {r.get('trials')} | {r.get('kept')} | {r.get('rejected')} | {r.get('mean_abs_rank_ic', float('nan')):.4f} |")
+    lines.extend(["", "## Kept factor leaderboard", "", "| factor | family | RankIC | ICIR | turnover | max corr |", "|---|---|---:|---:|---:|---:|"])
+    for row in sorted(kept, key=lambda x: abs((x.get("metrics") or {}).get("icir", 0)), reverse=True):
+        m = row.get("metrics") or {}
+        f = row.get("factor") or {}
+        lines.append(
+            f"| `{f.get('name')}` | {f.get('family')} | {m.get('rank_ic', float('nan')):.4f} | {m.get('icir', float('nan')):.4f} | {m.get('turnover', float('nan')):.4f} | {m.get('max_existing_corr', 0):.4f} |"
+        )
+    if final:
+        bt = final.get("backtest", {})
+        fm = final.get("holdout_signal_metrics", {}).get("ensemble", {})
+        lines.extend([
+            "",
+            "## Final model and locked holdout",
+            "",
+            f"- Input features after permutation pruning: {final.get('pruned_feature_count')}",
+            f"- Kept evolved factors available to the model: {len(final.get('kept_factor_names', []))}",
+            f"- Holdout ensemble RankIC: {fm.get('rank_ic', float('nan')):.4f}",
+            f"- Holdout net annualized return: {bt.get('annualized_return_net', float('nan')):.4f}",
+            f"- Holdout net Sharpe: {bt.get('sharpe_net', float('nan')):.4f}",
+            f"- Holdout max drawdown: {bt.get('max_drawdown_net', float('nan')):.4f}",
+            f"- Holdout turnover-cost model: open_cost={bt.get('open_cost')}, close_cost={bt.get('close_cost')}",
+        ])
+    lines.extend([
+        "",
+        "## Leakage and reproducibility controls",
+        "",
+        "- Factor expressions are statically rejected if they contain negative `Ref` lags or forward-fill tokens.",
+        "- Rolling factors use a pre-validation burn-in window; rows with non-finite values are dropped, never forward-filled.",
+        "- Redundancy is controlled with Spearman correlation against previously accepted factors.",
+        "- Every kept and rejected trial is logged in `EXPERIMENTS.jsonl`; rejected scratch parquet artifacts are deleted after auditing.",
+    ])
+    REPORT_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def git_checkpoint(message: str, enabled: bool = True) -> None:
+    if not enabled:
+        return
+    def run(cmd):
+        return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
+    run(["git", "add", "02_qlib_rd_loop", "STATE.md", "EXPERIMENTS.jsonl"])
+    commit = run(["git", "commit", "-m", message])
+    if commit.returncode == 0:
+        push = run(["git", "push"])
+        if push.returncode != 0:
+            print(f"WARNING: git push failed: {push.stderr[-500:]}", flush=True)
+    elif "nothing to commit" not in (commit.stdout + commit.stderr).lower():
+        print(f"WARNING: git commit failed: {commit.stderr[-500:]}", flush=True)
+
+
+def run_factor_evolution(qlib_dir: Path, workers: int, auto_git: bool) -> tuple[list[dict], list[dict]]:
+    validate_unique_names(factor_catalog())
+    researcher = ResearcherAgent(RESULTS_DIR)
+    SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    all_trials: list[dict] = []
+    kept: list[dict] = []
+    rounds: list[dict] = []
+    researcher_policy = "parallel_process_workers"
+
+    for round_idx in range(1, 6):
+        proposals, rationale = researcher.propose(round_idx, all_trials)
+        payloads = [
+            {
+                "spec": spec.to_dict(),
+                "qlib_dir": str(qlib_dir.resolve()),
+                "scratch_dir": str(SCRATCH_DIR.resolve()),
+            }
+            for spec in proposals
+        ]
+        raw_results: list[dict] = []
+        with ProcessPoolExecutor(max_workers=max(1, workers)) as pool:
+            futures = {pool.submit(evaluate_candidate_worker, payload): payload for payload in payloads}
+            for fut in as_completed(futures):
+                try:
+                    raw_results.append(fut.result())
+                except Exception as exc:
+                    payload = futures[fut]
+                    raw_results.append(
+                        {
+                            "factor": payload["spec"],
+                            "round": round_idx,
+                            "status": "error",
+                            "error": str(exc),
+                            "rejection_reasons": ["worker_crash"],
+                        }
+                    )
+
+        audited: list[dict] = []
+        round_kept: list[dict] = []
+        # Audit sequentially so same-round winners also become part of the
+        # redundancy reference set.  Parallelism is confined to implementation/
+        # testing; acceptance order is deterministic by factor name.
+        for raw in sorted(raw_results, key=lambda r: r.get("factor", {}).get("name", "")):
+            row = self_audit(raw, kept + round_kept)
+            audited.append(row)
+            if row["status"] == "kept":
+                round_kept.append(row)
+        rejected = [r for r in audited if r["status"] != "kept"]
+
+        for row in rejected:
+            path = Path(row.get("scratch_path", ""))
+            if path.exists() and path.parent == SCRATCH_DIR:
+                path.unlink(missing_ok=True)
+                row["scratch_artifact_deleted"] = True
+
+        for row in audited:
+            row["event"] = "factor_trial"
+            row["session"] = "session-2-qlib-rd-loop"
+            row["agent_protocol"] = {
+                "researcher": "literature_informed_proposer",
+                "coder_tester": researcher_policy,
+                "self_audit": "rankic_icir_correlation_leakage_gates",
+            }
+            append_experiment(row)
+
+        kept.extend(round_kept)
+        all_trials.extend(audited)
+        abs_ics = [abs((r.get("metrics") or {}).get("rank_ic", np.nan)) for r in audited]
+        round_summary = {
+            "round": round_idx,
+            "trials": len(audited),
+            "kept": len(round_kept),
+            "rejected": len(rejected),
+            "mean_abs_rank_ic": float(np.nanmean(abs_ics)) if abs_ics else np.nan,
+            "kept_factor_names": [r["factor"]["name"] for r in round_kept],
+            "researcher_rationale": rationale,
+        }
+        rounds.append(round_summary)
+        append_experiment({"event": "round_completed", **round_summary})
+        update_leaderboard(kept, rounds)
+        update_state(rounds, kept)
+        write_report(None, rounds, kept)
+        git_checkpoint(f"Round {round_idx}: autonomous factor evolution", auto_git)
+        print(f"round {round_idx}: trials={len(audited)} kept={len(round_kept)} rejected={len(rejected)}", flush=True)
+
+    return kept, rounds
+
+
+def load_kept_factor_panels(qlib_dir: Path, kept: list[dict]) -> pd.DataFrame:
+    if not kept:
+        return pd.DataFrame()
+    init_qlib(qlib_dir)
+    expressions = [row["factor"]["expression"] for row in kept]
+    names = [row["factor"]["name"] for row in kept]
+    return fetch_expressions(expressions, names, FULL_START, FULL_END)
+
+
+def permutation_prune(models: dict, Xv: pd.DataFrame, yv_raw: pd.Series, index_v: pd.MultiIndex, feature_cols: list[str], seed: int = RANDOM_SEED) -> tuple[list[str], pd.DataFrame]:
+    rng = np.random.default_rng(seed)
+    base_pred = prediction_frame(index_v, models["lightgbm"].predict(np.ascontiguousarray(np.asarray(Xv), dtype=np.float32)), "value")
+    base = rank_ic_metrics(base_pred, yv_raw)["rank_ic"]
+    rows = []
+    Xcopy = Xv.copy()
+    for col in feature_cols:
+        original = Xcopy[col].to_numpy(copy=True)
+        Xcopy.loc[:, col] = original[rng.permutation(len(original))]
+        pred = prediction_frame(index_v, models["lightgbm"].predict(np.ascontiguousarray(np.asarray(Xcopy), dtype=np.float32)), "value")
+        ic = rank_ic_metrics(pred, yv_raw)["rank_ic"]
+        Xcopy.loc[:, col] = original
+        rows.append({"feature": col, "importance": float(base - ic), "base_rank_ic": base, "permuted_rank_ic": ic})
+    imp = pd.DataFrame(rows).sort_values("importance", ascending=False)
+    positive = imp.loc[imp["importance"] > 0, "feature"].tolist()
+    if len(positive) < 10:
+        positive = imp.head(min(10, len(imp)))["feature"].tolist()
+    pruned = positive[:80]
+    return pruned, imp
+
+
+def _stub_unused_cvxpy() -> None:
+    """Avoid loading optional broken solver binaries for strategies we do not use."""
+    if "cvxpy" not in sys.modules:
+        sys.modules["cvxpy"] = types.ModuleType("cvxpy")
+
+
+def qlib_topk_backtest(signal: pd.Series, start: str, end: str) -> tuple[dict, pd.DataFrame]:
+    _stub_unused_cvxpy()
+    from qlib.contrib.evaluate import backtest_daily
+    from qlib.contrib.strategy import TopkDropoutStrategy
+
+    sig = signal.copy()
+    sig.name = "score"
+    if list(sig.index.names) == ["instrument", "datetime"]:
+        sig = sig.swaplevel().sort_index()
+    strategy = TopkDropoutStrategy(signal=sig, topk=10, n_drop=2, method_sell="bottom", method_buy="top")
+    report, positions = backtest_daily(
+        start_time=start,
+        end_time=end,
+        strategy=strategy,
+        account=1_000_000,
+        benchmark="SPY",
+        exchange_kwargs={
+            "limit_threshold": None,
+            "deal_price": "close",
+            "open_cost": 0.001,
+            "close_cost": 0.001,
+            "min_cost": 0,
+        },
+    )
+    ret = report["return"] - report["cost"]
+    bench = report["bench"]
+    net_curve = (1 + ret).cumprod()
+    sharpe = float(ret.mean() / ret.std() * np.sqrt(252)) if ret.std() and np.isfinite(ret.std()) else np.nan
+    downside = ret[ret < 0]
+    sortino = float(ret.mean() / downside.std() * np.sqrt(252)) if len(downside) and downside.std() else np.nan
+    metrics = {
+        "annualized_return_net": float((net_curve.iloc[-1] ** (252 / max(1, len(ret)))) - 1),
+        "total_return_net": float(net_curve.iloc[-1] - 1),
+        "sharpe_net": sharpe,
+        "sortino_net": sortino,
+        "max_drawdown_net": float((net_curve / net_curve.cummax() - 1).min()),
+        "benchmark_total_return": float((1 + bench).prod() - 1),
+        "mean_daily_cost": float(report["cost"].mean()),
+        "total_cost": float(report["cost"].sum()),
+        "open_cost": 0.001,
+        "close_cost": 0.001,
+        "days": int(len(ret)),
+        "positions_end": int(len(positions)) if positions is not None else None,
+    }
+    return metrics, report
+
+
+def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], baseline: dict, force_holdout: bool = False) -> dict:
+    existing_final = [e for e in read_experiments() if e.get("event") == "locked_holdout_evaluation"]
+    if (existing_final or HOLDOUT_LOCK.exists()) and not force_holdout:
+        raise RuntimeError("Locked holdout has already been evaluated; refusing a second look")
+
+    alpha, alpha_cols = load_alpha158(qlib_dir)
+    extra = load_kept_factor_panels(qlib_dir, kept)
+    init_qlib(qlib_dir)
+    parts = prepare_model_data(alpha, alpha_cols, extra)
+    X, y_z, y_raw = parts["X"], parts["y_z"], parts["y_raw"]
+    tr, va, ho = parts["train"], parts["valid"], parts["holdout"]
+
+    Xtr, ytr = X.iloc[tr], y_z.iloc[tr]
+    Xv, yv = X.iloc[va], y_z.iloc[va]
+    initial_models = fit_tabular_models(Xtr, ytr, Xv, yv)
+    index_v = parts["index"][va]
+    yv_raw = y_raw.iloc[np.where(va)[0]]
+    pruned_cols, importance = permutation_prune(initial_models, Xv, yv_raw, index_v, parts["feature_cols"])
+
+    Xp = X[pruned_cols]
+    models = fit_tabular_models(Xp.iloc[tr], ytr, Xp.iloc[va], yv)
+    preds = ensemble_predictions(models, Xp)
+    pre_orientation = evaluate_predictions(parts["index"], preds, y_raw, "validation", va)
+    raw_ensemble_ic = (pre_orientation.get("ensemble") or {}).get("rank_ic", np.nan)
+    ensemble_sign = -1.0 if np.isfinite(raw_ensemble_ic) and raw_ensemble_ic < 0 else 1.0
+    if ensemble_sign < 0:
+        preds["ensemble"] = -preds["ensemble"]
+    validation_metrics = evaluate_predictions(parts["index"], preds, y_raw, "validation", va)
+    validation_metrics["ensemble_orientation_sign"] = ensemble_sign
+    validation_metrics["pre_orientation_ensemble_rank_ic"] = raw_ensemble_ic
+
+    # Freeze model selection before reading holdout rows for evaluation.
+    holdout_positions = np.where(ho)[0]
+    holdout_index = parts["index"][ho]
+    holdout_pred_df = preds.loc[holdout_positions].copy()
+    ensemble_signal = prediction_frame(holdout_index, holdout_pred_df["ensemble"].to_numpy(), "ensemble")
+    holdout_y = y_raw.iloc[holdout_positions]
+    holdout_signal_metrics = {
+        "ensemble": rank_ic_metrics(ensemble_signal, holdout_y),
+        "ridge": rank_ic_metrics(prediction_frame(holdout_index, holdout_pred_df["ridge"].to_numpy(), "ridge"), holdout_y),
+        "lightgbm": rank_ic_metrics(prediction_frame(holdout_index, holdout_pred_df["lightgbm"].to_numpy(), "lightgbm"), holdout_y),
+    }
+    backtest_metrics, report = qlib_topk_backtest(ensemble_signal, HOLDOUT_START, HOLDOUT_END)
+
+    # Persist model signals for validation and holdout.  Train predictions are
+    # intentionally omitted so the artifact is explicitly out-of-sample.
+    oos_mask = va | ho
+    oos_positions = np.where(oos_mask)[0]
+    out = pd.DataFrame(
+        {
+            "datetime": parts["index"][oos_mask].get_level_values("datetime"),
+            "instrument": parts["index"][oos_mask].get_level_values("instrument"),
+            "ridge": preds.loc[oos_positions, "ridge"].to_numpy(),
+            "lightgbm": preds.loc[oos_positions, "lightgbm"].to_numpy(),
+            "ensemble": preds.loc[oos_positions, "ensemble"].to_numpy(),
+            "split": np.where(va[oos_mask], "validation", "locked_holdout"),
+        }
+    )
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(SIGNALS_PATH, index=False)
+    importance.to_csv(RESULTS_DIR / "permutation_importance.csv", index=False)
+    report.to_csv(RESULTS_DIR / "holdout_qlib_backtest_report.csv")
+
+    final = {
+        "event": "locked_holdout_evaluation",
+        "session": "session-2-qlib-rd-loop",
+        "kept_factor_names": [r["factor"]["name"] for r in kept],
+        "initial_feature_count": len(parts["feature_cols"]),
+        "pruned_feature_count": len(pruned_cols),
+        "pruned_features": pruned_cols,
+        "validation_metrics": validation_metrics,
+        "holdout_signal_metrics": holdout_signal_metrics,
+        "backtest": backtest_metrics,
+        "signals_path": str(SIGNALS_PATH),
+        "lightgbm_best_iteration": int(getattr(models["lightgbm"], "best_iteration_", 0) or 0),
+    }
+    append_experiment(final)
+    HOLDOUT_LOCK.write_text(
+        json.dumps({"executed_at": utc_now(), "event": "locked_holdout_evaluation", "holdout": [HOLDOUT_START, HOLDOUT_END]}, indent=2),
+        encoding="utf-8",
+    )
+    update_leaderboard(
+        kept,
+        rounds,
+        {
+            "baseline": baseline,
+            "final_model": {
+                "pruned_feature_count": len(pruned_cols),
+                "validation_metrics": validation_metrics,
+                "holdout_signal_metrics": holdout_signal_metrics,
+                "backtest": backtest_metrics,
+            },
+        },
+    )
+    update_state(rounds, kept, final)
+    write_report(baseline, rounds, kept, final)
+    return as_jsonable(final)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--qlib-dir", type=Path, default=LOOP_DIR / "data" / "qlib_bin")
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--skip-baseline", action="store_true")
+    parser.add_argument("--skip-evolution", action="store_true")
+    parser.add_argument("--skip-final", action="store_true")
+    parser.add_argument("--force-holdout", action="store_true", help="dangerous: ignore one-shot holdout lock")
+    parser.add_argument("--no-auto-git", action="store_true")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    if not args.qlib_dir.exists():
+        raise FileNotFoundError(f"Qlib binary directory does not exist: {args.qlib_dir}; run build_qlib_data.py first")
+    auto_git = not args.no_auto_git
+
+    baseline = None
+    if not args.skip_baseline:
+        print("running Alpha158 LightGBM/Ridge baseline", flush=True)
+        baseline = baseline_alpha158(args.qlib_dir)
+        update_state([], [])
+        write_report(baseline, [], [])
+        git_checkpoint("Add Alpha158 tabular baseline", auto_git)
+
+    kept: list[dict] = []
+    rounds: list[dict] = []
+    if not args.skip_evolution:
+        print("running five autonomous factor-evolution rounds", flush=True)
+        kept, rounds = run_factor_evolution(args.qlib_dir, args.workers, auto_git)
+    elif LEADERBOARD_PATH.exists():
+        board = json.loads(LEADERBOARD_PATH.read_text(encoding="utf-8"))
+        kept = board.get("kept_factors", [])
+        rounds = board.get("rounds", [])
+
+    if baseline is None:
+        baseline = next((e for e in reversed(read_experiments()) if e.get("event") == "alpha158_baseline"), {})
+
+    if not args.skip_final:
+        print("freezing model and executing one locked-holdout evaluation", flush=True)
+        final = final_ml_pipeline(args.qlib_dir, kept, rounds, baseline, force_holdout=args.force_holdout)
+        append_experiment({"event": "session2_pipeline_completed", "holdout_executed": True, "final_summary": final.get("backtest", {})})
+        git_checkpoint("Finalize evolved factor ensemble and locked holdout", auto_git)
+        print(json.dumps({"holdout": final["backtest"], "signals": str(SIGNALS_PATH)}, indent=2), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
