@@ -13,6 +13,7 @@ backtesting.  The machine-learning layer is deliberately CPU-tabular only
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -439,8 +440,18 @@ def flatten_alpha158(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     return out, feature_cols
 
 
+def alpha158_cache_path(qlib_dir: Path) -> Path:
+    digest = hashlib.sha256()
+    digest.update(str(qlib_dir.resolve()).encode("utf-8"))
+    for rel in [Path("calendars") / "day.txt", Path("instruments") / "all.txt"]:
+        path = qlib_dir / rel
+        digest.update(str(rel).encode("utf-8"))
+        digest.update(path.read_bytes() if path.exists() else b"missing")
+    return CACHE_DIR / f"alpha158_{digest.hexdigest()[:16]}.pkl"
+
+
 def load_alpha158(qlib_dir: Path, refresh: bool = False) -> tuple[pd.DataFrame, list[str]]:
-    cache = CACHE_DIR / "alpha158_full.pkl"
+    cache = alpha158_cache_path(qlib_dir)
     if cache.exists() and not refresh:
         df = pd.read_pickle(cache)
         return flatten_alpha158(df)
@@ -1030,9 +1041,12 @@ def qlib_topk_backtest(signal: pd.Series, start: str, end: str) -> tuple[dict, p
     return metrics, report
 
 
+def holdout_evaluation_exists() -> bool:
+    return any(e.get("event") == "locked_holdout_evaluation" for e in read_experiments()) or HOLDOUT_LOCK.exists()
+
+
 def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], baseline: dict, force_holdout: bool = False) -> dict:
-    existing_final = [e for e in read_experiments() if e.get("event") == "locked_holdout_evaluation"]
-    if (existing_final or HOLDOUT_LOCK.exists()) and not force_holdout:
+    if holdout_evaluation_exists() and not force_holdout:
         raise RuntimeError("Locked holdout has already been evaluated; refusing a second look")
 
     alpha, alpha_cols = load_alpha158(qlib_dir)
@@ -1162,6 +1176,8 @@ def main() -> int:
     if not args.qlib_dir.exists():
         raise FileNotFoundError(f"Qlib binary directory does not exist: {args.qlib_dir}; run build_qlib_data.py first")
     auto_git = not args.no_auto_git
+    if not args.skip_final and not args.force_holdout and holdout_evaluation_exists():
+        raise RuntimeError("Locked holdout has already been evaluated; refusing to overwrite frozen artifacts")
 
     baseline = None
     if not args.skip_baseline:
