@@ -9,7 +9,7 @@ data_mod = importlib.import_module("01_data.ohlcv")
 audit = importlib.import_module("03_auditor_skfolio.audit")
 
 
-def test_vectorized_execution_is_shifted_one_bar():
+def test_vectorized_execution_waits_until_next_close_entry():
     closes_a = pd.Series([100.0, 101.0, 102.0, 103.0, 104.0, 105.0])
     closes_b = closes_a.copy()
     closes_b.iloc[-1] = 200.0
@@ -35,7 +35,7 @@ def test_experiment_ledger_no_leakage_flags_and_schema():
         if "event" in row and "no_leakage_checks" not in row:
             continue
         checks = row["no_leakage_checks"]
-        assert checks["vectorized_weights_shifted_one_bar"] is True
+        assert checks["vectorized_weights_shifted_to_next_close_entry"] is True
         assert checks["decision_uses_current_and_prior_closes_only"] is True
         assert checks["data_timestamps_monotonic"] is True
         assert row["metrics"]["iterations"] > 0

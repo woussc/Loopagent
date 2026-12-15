@@ -39,10 +39,11 @@ def frictionless_vectorized_returns(
     closes: pd.Series,
     weights: pd.Series,
 ) -> pd.Series:
-    """Vectorized paper returns with execution at the next close (no same-bar lookahead)."""
+    """Vectorized paper returns with entry at the next close and PnL only afterward."""
     close = pd.Series(closes, dtype=float)
     asset_returns = close.pct_change().fillna(0.0)
-    shifted_weights = pd.Series(weights, dtype=float).shift(1).fillna(0.0)
+    # A signal at close t is entered at close t+1; the first eligible return is t+2.
+    shifted_weights = pd.Series(weights, dtype=float).shift(2).fillna(0.0)
     return shifted_weights * asset_returns
 
 

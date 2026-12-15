@@ -277,7 +277,7 @@ def run_stress_matrix(
                     },
                     "metrics": metrics,
                     "no_leakage_checks": {
-                        "vectorized_weights_shifted_one_bar": True,
+                        "vectorized_weights_shifted_to_next_close_entry": True,
                         "decision_uses_current_and_prior_closes_only": True,
                         "data_timestamps_monotonic": True,
                     },
