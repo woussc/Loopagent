@@ -5,7 +5,6 @@ import json
 import math
 import platform
 import subprocess
-import shutil
 import tempfile
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -108,9 +107,10 @@ def run_event_backtest(
     dead_band: float,
     work_dir: str | Path,
     order_id_tag: str = "001",
+    run_id: str = "manual",
 ) -> dict[str, Any]:
     instrument = make_instrument(spec.symbol, spec.venue, fee_multiplier=case.fee_multiplier)
-    risk_path = Path(work_dir) / f"risk_audit_{case.name}_{order_id_tag}.jsonl"
+    risk_path = Path(work_dir) / f"risk_audit_{run_id}_{case.name}_{order_id_tag}.jsonl"
     strategy = strategy_from_spec(spec, dead_band=dead_band, risk_audit_path=str(risk_path), order_id_tag=order_id_tag)
     engine = BacktestEngine(
         config=BacktestEngineConfig(
@@ -159,6 +159,7 @@ def run_event_backtest(
         "iterations": iterations,
         "engine_total_events": int(result.total_events),
         "risk_audit_path": str(risk_path),
+        "run_id": run_id,
     }
 
 
@@ -220,8 +221,6 @@ def run_stress_matrix(
 
     if write_artifacts:
         risk_dir_path = root / "04_nautilus_exec/artifacts/risk_audits"
-        if risk_dir_path.exists():
-            shutil.rmtree(risk_dir_path)
         risk_dir_path.mkdir(parents=True, exist_ok=True)
         risk_dir = str(risk_dir_path)
     else:
@@ -236,6 +235,7 @@ def run_stress_matrix(
         ref = vectorized_reference(bars, spec)
         data_hash = data_mod.ohlcv_hash(frame)
         commit = git_commit(root)
+        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
         cases: dict[str, Any] = {}
         experiment_count = 0
 
@@ -249,6 +249,7 @@ def run_stress_matrix(
                     dead_band=dead_band,
                     work_dir=risk_dir,
                     order_id_tag=str(100 + experiment_count + 1),
+                    run_id=run_id,
                 )
                 metrics["sharpe_decay"] = _finite(ref["sharpe"] - metrics["event_sharpe"])
                 try:
@@ -257,7 +258,7 @@ def run_stress_matrix(
                     pass
                 iterations.append(metrics)
                 record = {
-                    "experiment_id": f"exec-stress-{case.name}-{iteration}",
+                    "experiment_id": f"exec-stress-{run_id}-{case.name}-{iteration}",
                     "module": "04_nautilus_exec",
                     "timestamp_utc": datetime.now(UTC).isoformat(),
                     "git_commit": commit,
@@ -274,6 +275,7 @@ def run_stress_matrix(
                         "order_type": "MARKET",
                         "seed": seed,
                         "rows": rows,
+                        "run_id": run_id,
                     },
                     "metrics": metrics,
                     "no_leakage_checks": {

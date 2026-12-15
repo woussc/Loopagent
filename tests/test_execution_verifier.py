@@ -23,6 +23,7 @@ def test_event_backtest_smoke(tmp_path):
     assert result["fills"] > 0
     assert result["ending_equity"] > 0
     assert 0.0 <= result["turnover_fraction_starting_cash"] < 20.0
+    assert "manual" in result["risk_audit_path"]
 
 
 def test_ntick_slippage_model_offsets_prices():
@@ -32,3 +33,15 @@ def test_ntick_slippage_model_offsets_prices():
     book = model.get_orderbook_for_fill_simulation(instrument, None, best, best)
     assert float(book.best_bid_price()) == 99.98
     assert float(book.best_ask_price()) == 100.02
+
+
+def test_stress_matrix_reruns_preserve_unique_ledgers_and_audits(tmp_path):
+    (tmp_path / "04_nautilus_exec").mkdir()
+    ev.run_stress_matrix(tmp_path, rows=30, seed=3, dead_bands=(0.0,), write_artifacts=True)
+    ev.run_stress_matrix(tmp_path, rows=30, seed=3, dead_bands=(0.0,), write_artifacts=True)
+    rows = [__import__("json").loads(line) for line in (tmp_path / "EXPERIMENTS.jsonl").read_text().splitlines()]
+    assert len(rows) == 6
+    assert len({row["experiment_id"] for row in rows}) == 6
+    audits = list((tmp_path / "04_nautilus_exec/artifacts/risk_audits").glob("*.jsonl"))
+    assert len(audits) == 6
+    assert len({row["metrics"]["risk_audit_path"] for row in rows}) == 6
