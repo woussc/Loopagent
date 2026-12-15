@@ -11,6 +11,19 @@
 - Last commit hash: `ec7727b`
 - Active branch: `session-1-autoresearch-vector`
 
+## Concurrent session state
+
+- `ml_signals_v2.parquet`: not present yet; auditor discovery adapter enabled.
+- Active branch target: `session-2-qlib-rd-loop`.
+- Session 2 objective: autonomous Qlib/RD-Agent-style factor-mining loop under `02_qlib_rd_loop/`.
+
+## Active quality gates
+
+- Future-mutation leakage red-team: required pass.
+- Deflated Sharpe Ratio: `DSR >= 0.95`.
+- Probability of Backtest Overfitting: `PBO <= 0.30`.
+- Out-of-sample retention: `OOS Sharpe >= 50% of IS Sharpe`.
+
 ## Active bottlenecks
 
 - harness empty-reason bug false rejection (corrected at trial 16) (15x)
@@ -33,6 +46,19 @@
 
 Finalized after locked-holdout single run; report/state wording corrected without reusing locked holdout.
 
-## Locked holdout control
+## Temporal governance
 
-`2024-12-01` through `2026-12-01` remains locked until the final commit. No iteration may train, select, or validate on it.
+- Session 1 IS: 2015-01-01 through 2022-12-31.
+- Session 1 validation: 2023-01-01 through 2024-11-30.
+- Session 2 train: 2015-01-01 through 2021-12-31.
+- Session 2 validation: 2022-01-01 through 2024-11-30.
+- Locked holdout: 2024-12-01 through 2026-12-01; evaluate once only after model selection is frozen.
+
+## Latest auditor diagnosis
+
+No audit has completed yet.
+
+## Status log
+
+- 2026-12-15: Session 2 bootstrapped after reconciling the pre-existing governance baseline.
+- 2026-12-15: Session 1 completed 31 vector-loop trials and finalized locked-holdout evidence.
