@@ -213,7 +213,15 @@ def evaluate_upstream_session1(
     if strategy_path is not None and trials:
         module = import_python_file(strategy_path, "session1_strategy_candidate_audit")
         trial_pnl, generation_errors = generate_variant_pnl(module, data, trials)
-    is_perf, oos_perf = trial_cpcv_matrix(trial_pnl)
+    # CPCV must operate only inside the selection window.  Feeding locked-holdout
+    # rows into CPCV training folds would let the reserved evaluation period
+    # influence which trial looks best, recreating exactly the leakage this gate
+    # is meant to prevent.
+    selection_trial_pnl = {
+        experiment_id: series.loc[series.index < LOCKED_START]
+        for experiment_id, series in trial_pnl.items()
+    }
+    is_perf, oos_perf = trial_cpcv_matrix(selection_trial_pnl)
     pbo, pbo_details = probability_of_backtest_overfitting(is_perf, oos_perf) if not is_perf.empty else (1.0, pd.DataFrame())
 
     selection_mask = candidate.index < LOCKED_START
@@ -256,8 +264,6 @@ def evaluate_upstream_session1(
             {
                 "experiment_id": experiment_id,
                 "selection_sharpe": annualized_sharpe(series.loc[series.index < LOCKED_START]),
-                "locked_sharpe": annualized_sharpe(series.loc[series.index >= LOCKED_START]),
-                "full_sharpe": annualized_sharpe(series),
             }
         )
     artifacts = {
