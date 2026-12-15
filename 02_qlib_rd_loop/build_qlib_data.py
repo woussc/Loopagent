@@ -181,7 +181,10 @@ def write_qlib_binary(frames: dict[str, pd.DataFrame], qlib_dir: Path) -> dict:
         df = df.copy()
         df["factor"] = 1.0
         aligned = df.reindex(pd.DatetimeIndex(all_dates))
-        first_idx = calendar_index[pd.Timestamp(df.index.min())]
+        # `aligned` already contains leading calendar padding, so its first
+        # element is calendar index zero.  Using the first nonzero/valid row as
+        # the offset would double-apply that offset and shift late symbols.
+        first_idx = 0
         for field in FIELDS:
             values = pd.to_numeric(aligned[field], errors="coerce").to_numpy(dtype=np.float32)
             payload = np.concatenate(([np.float32(first_idx)], values)).astype("<f4", copy=False)
