@@ -1,0 +1,19 @@
+# Loopagent
+
+Autonomous research, validation, and portfolio-construction loops.
+
+## Session topology
+
+1. `01_autoresearch_vector/` — upstream research and signal generation.
+2. `02_qlib_rd_loop/` — machine-learning research iterations and experiment logging.
+3. `03_auditor_skfolio/` — hostile statistical auditing, leakage red-teaming, overfit gates, and portfolio/tail-risk allocation.
+
+The auditor is intentionally independent from upstream generation code. It discovers upstream artifacts (`signals_v1.parquet`, `ml_signals_v2.parquet`, `EXPERIMENTS.jsonl`) when present and otherwise runs a deterministic public-ETF harness so validation is always executable end to end.
+
+## Quick start
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest 03_auditor_skfolio/tests -q
+python 03_auditor_skfolio/gatekeeper_cli.py --quick
+```
