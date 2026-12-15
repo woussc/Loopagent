@@ -1,0 +1,13 @@
+runs-on: windows
+maintenance: |
+  python -m pip install -r requirements.txt
+knowledge:
+  - name: test
+    contents: |
+      python -m pytest -q
+  - name: execution verifier
+    contents: |
+      python -m 04_nautilus_exec.execution_verifier --rows 120
+  - name: orchestrator dry run
+    contents: |
+      python orchestrator/spawn_next_session.py
