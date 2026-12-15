@@ -3,23 +3,23 @@
 ## Current best metrics
 
 - No surviving strategy yet.
-- Trials completed in Session 1 vector loop: 6
-- Last commit hash: `ebac9f8`
+- Trials completed in Session 1 vector loop: 7
+- Last commit hash: `6fc06c7`
 - Active branch: `session-1-autoresearch-vector`
 
 ## Active bottlenecks
 
-- unknown rejection (6x)
+- unknown rejection (7x)
 - Validation sample is short; parameter-neighbor instability and turnover are the main rejection causes.
 - Carry is only a total-return/volatility proxy because no financing, yield, or term-structure feed is in scope.
 
 ## Next 5 untested hypotheses
 
-1. explore mutated weekly AVWAP trend blend
-2. explore mutated vol-targeted carry proxy
-3. explore mutated short-term mean reversion overlay
-4. explore mutated regime-filtered momentum
-5. explore mutated cross-sectional momentum core
+1. explore mutated vol-targeted carry proxy
+2. explore mutated short-term mean reversion overlay
+3. explore mutated regime-filtered momentum
+4. explore mutated cross-sectional momentum core
+5. explore mutated weekly AVWAP trend blend
 
 ## Self-review checkpoint
 
