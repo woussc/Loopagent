@@ -368,6 +368,20 @@ def finalize(best: dict, rows: list[dict]) -> dict:
     return machine
 
 
+def resume_incumbent(rows: list[dict], data: dict[str, pd.DataFrame]) -> dict | None:
+    kept = [r for r in trial_rows(rows) if r.get("keep_or_discard") == "keep" and isinstance(r.get("params"), dict)]
+    if not kept:
+        return None
+    best_row = max(kept, key=lambda r: float(r.get("Val_Sharpe", -np.inf)))
+    evaluation = evaluator.evaluate_current_candidate(data, include_stability=True)
+    return {
+        "experiment_id": best_row["experiment_id"],
+        "hypothesis": best_row.get("hypothesis", "resumed incumbent"),
+        "params": best_row["params"],
+        "evaluation": evaluation,
+    }
+
+
 def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
     os.environ.setdefault("NUMBA_DISABLE_JIT", "0")
     data = evaluator.data_loader.load_universe_panel(
@@ -377,12 +391,10 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
     existing_trials = trial_rows(rows)
     start_index = len(existing_trials)
 
-    best = None
+    best = resume_incumbent(rows, data)
     kept_rows = [r for r in existing_trials if r.get("keep_or_discard") == "keep"]
     best_val = -np.inf
     if kept_rows:
-        # The loop is intentionally conservative on resume: prior keeps define
-        # the hurdle, but the in-memory incumbent is re-established by trial 1.
         best_val = max(float(r.get("Val_Sharpe", -np.inf)) for r in kept_rows)
 
     pool = mp.Pool(processes=3)
