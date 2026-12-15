@@ -235,8 +235,18 @@ def evaluate_current_candidate(
     }
 
 
+def assert_locked_holdout_unused() -> None:
+    final_path = RESULTS_DIR / "final_evaluation.json"
+    if final_path.exists():
+        raise RuntimeError(
+            f"locked holdout was already consumed; refusing to overwrite {final_path}. "
+            "Start a new research round instead of rerunning round evidence."
+        )
+
+
 def run_locked_holdout(signals: pd.DataFrame | None = None, refresh: bool = False) -> dict[str, Any]:
     """Run the locked holdout. Intended to be called exactly once, at the end."""
+    assert_locked_holdout_unused()
     data = data_loader.load_universe_panel(start=IS_START, end=LOCKED_END, refresh=refresh)
     if signals is None:
         candidate = importlib.reload(strategy_candidate)
@@ -271,6 +281,8 @@ def main() -> None:
     parser.add_argument("--refresh", action="store_true")
     args = parser.parse_args()
 
+    if args.final_holdout:
+        assert_locked_holdout_unused()
     end = LOCKED_END if args.final_holdout else VAL_END
     data = data_loader.load_universe_panel(start=IS_START, end=end, refresh=args.refresh)
     result = evaluate_current_candidate(data, include_stability=not args.final_holdout)
