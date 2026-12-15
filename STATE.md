@@ -23,11 +23,11 @@
 
 ## Latest auditor diagnosis
 
-- Last run: `2026-12-15T17:04:05Z`
+- Last run: `2026-12-15T17:09:59Z`
 - Track A leakage red-team: `PASS`
 - Track B overfit gate: `FAIL`; DSR `0.973`, PBO `0.214`, retention `-19.5%`, N_trials `31`
-- Track C allocator loop: approved `none`; rejected `inverse_volatility, distributionally_robust_cvar, hierarchical_risk_parity, nested_clusters_cvar`
-- Data provenance: `asset-yfinance`
+- Track C allocator loop: globally approved `none`; clean allocator diagnostics `hierarchical_risk_parity, nested_clusters_cvar`; flagged `inverse_volatility, distributionally_robust_cvar`
+- Data provenance: `asset-cache`
 
 ### Root-cause feedback for future loops
 - Overfit gate rejection: locked-holdout Sharpe retention -19.5% below 50% (selection-window Sharpe 1.24, locked holdout -0.24)
@@ -38,6 +38,6 @@
 
 ## Operational instructions for future loops
 
-- Do not increase signal complexity when DSR/PBO fail; first reduce effective trial count and freeze validation splits.
+- Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.
 - Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.
 - Reuse this auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.

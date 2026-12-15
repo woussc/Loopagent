@@ -230,7 +230,8 @@ def update_state(
     metadata: dict,
 ) -> None:
     approved = [name for name, audit in allocator_audits.items() if audit.passed and overfit.passed and leakage.get("passed")]
-    rejected = [name for name, audit in allocator_audits.items() if name not in approved]
+    clean = [name for name, audit in allocator_audits.items() if audit.passed and not audit.diagnostics]
+    flagged = [name for name, audit in allocator_audits.items() if name not in clean]
     original = path.read_text(encoding="utf-8") if path.exists() else "# Loopagent State\n"
     marker = "## Latest auditor diagnosis"
     head = original.split(marker)[0].rstrip() if marker in original else original.rstrip()
@@ -242,7 +243,7 @@ def update_state(
         f"- Last run: `{utc_now()}`",
         f"- Track A leakage red-team: `{'PASS' if leakage.get('passed') else 'FAIL'}`",
         f"- Track B overfit gate: `{'PASS' if overfit.passed else 'FAIL'}`; DSR `{overfit.dsr:.3f}`, PBO `{overfit.pbo:.3f}`, retention `{overfit.retention_ratio:.1%}`, N_trials `{overfit.n_trials}`",
-        f"- Track C allocator loop: approved `{', '.join(approved) if approved else 'none'}`; rejected `{', '.join(rejected) if rejected else 'none'}`",
+        f"- Track C allocator loop: globally approved `{', '.join(approved) if approved else 'none'}`; clean allocator diagnostics `{', '.join(clean) if clean else 'none'}`; flagged `{', '.join(flagged) if flagged else 'none'}`",
         f"- Data provenance: `{metadata.get('overfit_track', {}).get('market_data_provenance', metadata.get('price_provenance', 'unknown'))}`",
         "",
         "### Root-cause feedback for future loops",
@@ -262,7 +263,7 @@ def update_state(
             "",
             "## Operational instructions for future loops",
             "",
-            "- Do not increase signal complexity when DSR/PBO fail; first reduce effective trial count and freeze validation splits.",
+            "- Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.",
             "- Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.",
             "- Reuse this auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.",
             "",
