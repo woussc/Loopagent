@@ -16,14 +16,15 @@
 
 - Execution: end-of-day weights shifted by exactly one bar and filled at next open.
 - Costs: 10 bps per ETF trade and 20 bps per crypto spot trade.
-- Parameter-neighbor worst validation Sharpe drop: 4.51% across 10 adjacent variants.
+- Parameter-neighbor worst in-sample Sharpe drop: 4.51% across 10 adjacent variants.
 - Monte Carlo bust probability at -25% drawdown threshold: 0.00%; mean simulated max drawdown -13.61%; 95th percentile -9.57%.
 - Future-data audit: static forbidden-token scan plus future-mutation probe; final incumbent passed both.
 
 ## Experiment account
 
 - Trials completed: 31; kept 10; discarded/crashed 21.
-- Principal failure modes: unknown rejection (15x); validation Sharpe 1.523 did not improve incumbent 1.584 (1x); validation Sharpe 1.536 did not improve incumbent 1.625 (1x); validation Sharpe 1.558 did not improve incumbent 1.565 (1x); validation Sharpe 1.558 did not improve incumbent 1.630 (1x).
+- Principal failure modes: harness empty-reason bug false rejection (corrected at trial 16) (15x); validation Sharpe 1.523 did not improve incumbent 1.584 (1x); validation Sharpe 1.536 did not improve incumbent 1.625 (1x); validation Sharpe 1.558 did not improve incumbent 1.565 (1x); validation Sharpe 1.558 did not improve incumbent 1.630 (1x).
+- Harness note: the first 15 rows marked `unknown rejection` were false rejections caused by a one-line keep-gate bug. The rows were preserved append-only; the best eligible trial was re-evaluated and reinstated as trial 16 before 15 additional autonomous iterations.
 
 ## Artifacts
 

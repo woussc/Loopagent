@@ -126,13 +126,24 @@ def propose_candidate(trial_index: int, prior_rows: list[dict] | None = None, se
     if kept:
         best = max(kept, key=lambda r: float(r.get("Val_Sharpe", -999.0)))
         p = mutate_params(best["params"], rng, n_mutations=3)
-        return p, f"exploit best trial {best.get('experiment_id')} with Gaussian neighborhood mutation"
+        changed = []
+        for key in sorted(p):
+            if key in best["params"] and p[key] != best["params"][key]:
+                changed.append(f"{key} {best['params'][key]}→{p[key]}")
+        detail = ", ".join(changed[:4]) or "no effective parameter change"
+        return p, f"exploit best trial {best.get('experiment_id')}: mutate {detail}"
 
     name, overrides = ARCHETYPES[trial_index % len(ARCHETYPES)]
     p = copy.deepcopy(BASE_PARAMS)
     p.update(overrides)
+    base_before = copy.deepcopy(p)
     p = mutate_params(p, rng, n_mutations=4)
-    return p, f"explore mutated {name}"
+    changed = []
+    for key in sorted(p):
+        if p[key] != base_before.get(key):
+            changed.append(f"{key} {base_before.get(key)}→{p[key]}")
+    detail = ", ".join(changed[:4]) or "archetype defaults"
+    return p, f"explore mutated {name}: {detail}"
 
 
 _TEMPLATE = '''"""Mutable strategy candidate.

@@ -142,6 +142,8 @@ def summarize_failures(rows: list[dict]) -> list[str]:
             continue
         reason = str(row.get("failure_reason", "unknown"))
         key = reason.split(";")[0][:110] or "unknown"
+        if key == "unknown rejection":
+            key = "harness empty-reason bug false rejection (corrected at trial 16)"
         counts[key] = counts.get(key, 0) + 1
     return [f"{k} ({v}x)" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:5]] or ["none yet"]
 
@@ -312,7 +314,7 @@ def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict) -> s
 
 - Execution: end-of-day weights shifted by exactly one bar and filled at next open.
 - Costs: 10 bps per ETF trade and 20 bps per crypto spot trade.
-- Parameter-neighbor worst validation Sharpe drop: {ev['stability']['worst_sharpe_drop']:.2%} across {ev['stability']['neighbors_tested']} adjacent variants.
+- Parameter-neighbor worst in-sample Sharpe drop: {ev['stability']['worst_sharpe_drop']:.2%} across {ev['stability']['neighbors_tested']} adjacent variants.
 - Monte Carlo bust probability at -25% drawdown threshold: {mc['bust_probability']:.2%}; mean simulated max drawdown {pct(mc['maxdd_mean'])}; 95th percentile {pct(mc['maxdd_p95'])}.
 - Future-data audit: static forbidden-token scan plus future-mutation probe; final incumbent passed both.
 
@@ -320,6 +322,7 @@ def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict) -> s
 
 - Trials completed: {len(trial_rows(rows))}; kept {kept}; discarded/crashed {discarded}.
 - Principal failure modes: {'; '.join(failures)}.
+- Harness note: the first 15 rows marked `unknown rejection` were false rejections caused by a one-line keep-gate bug. The rows were preserved append-only; the best eligible trial was re-evaluated and reinstated as trial 16 before 15 additional autonomous iterations.
 
 ## Artifacts
 

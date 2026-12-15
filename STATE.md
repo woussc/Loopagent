@@ -8,12 +8,12 @@
 - Validation MaxDD: -5.86%
 - Validation annual one-way turnover: 22.19x
 - Trials completed in Session 1 vector loop: 31
-- Last commit hash: `9050408`
+- Last commit hash: `ec7727b`
 - Active branch: `session-1-autoresearch-vector`
 
 ## Active bottlenecks
 
-- unknown rejection (15x)
+- harness empty-reason bug false rejection (corrected at trial 16) (15x)
 - validation Sharpe 1.523 did not improve incumbent 1.584 (1x)
 - validation Sharpe 1.536 did not improve incumbent 1.625 (1x)
 - validation Sharpe 1.558 did not improve incumbent 1.565 (1x)
@@ -23,15 +23,15 @@
 
 ## Next 5 untested hypotheses
 
-1. exploit best trial v1-trial-030 with Gaussian neighborhood mutation
-2. exploit best trial v1-trial-030 with Gaussian neighborhood mutation
-3. exploit best trial v1-trial-030 with Gaussian neighborhood mutation
-4. exploit best trial v1-trial-030 with Gaussian neighborhood mutation
-5. exploit best trial v1-trial-030 with Gaussian neighborhood mutation
+1. exploit best trial v1-trial-030: mutate max_weight 0.18125440023681755→0.12195914490154829, top_n 6→7, w_avwap 0.8700593072658516→0.8629050301381801
+2. exploit best trial v1-trial-030: mutate max_weight 0.18125440023681755→0.18281672295757664, regime_vol_cap 0.38602752226808057→0.4057233618072134, w_carry 0.032760203269618864→0.21150373970232506
+3. exploit best trial v1-trial-030: mutate max_weight 0.18125440023681755→0.18811008525637216, vol_target 0.12→0.13628469105404686, w_momentum 0.3412918886175622→0.7024739149738908
+4. exploit best trial v1-trial-030: mutate vol_target 0.12→0.12862172375648329, vol_window 56→70, w_reversal 0.0→0.1703327674283254
+5. exploit best trial v1-trial-030: mutate max_gross 0.9703416771282753→1.0, regime_window 169→220, w_avwap 0.8700593072658516→1.072990729387367
 
 ## Self-review checkpoint
 
-Finalized after locked-holdout single run; see 01_autoresearch_vector/results/REPORT.md.
+Finalized after locked-holdout single run; report/state wording corrected without reusing locked holdout.
 
 ## Locked holdout control
 
