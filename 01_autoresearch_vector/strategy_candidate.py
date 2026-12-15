@@ -12,12 +12,12 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'corrective re-execution of v1-trial-012 after keep-gate harness fix: explore mutated weekly AVWAP trend blend'
+HYPOTHESIS = 'exploit best trial v1-trial-016 with Gaussian neighborhood mutation'
 PARAMS = {'carry_lookback': 189,
- 'max_gross': 1.0,
+ 'max_gross': 0.9684538556635621,
  'max_weight': 0.22,
  'min_score': 0.0,
- 'mom_lookback': 126,
+ 'mom_lookback': 68,
  'regime_strength': 0.65,
  'regime_vol_cap': 0.3,
  'regime_window': 150,
@@ -31,7 +31,7 @@ PARAMS = {'carry_lookback': 189,
  'w_carry': 0.0,
  'w_momentum': 0.55,
  'w_reversal': 0.0,
- 'w_trend': 0.45}
+ 'w_trend': 0.4092457687133196}
 STABILITY_PARAMS = ('mom_lookback', 'trend_window', 'vol_target', 'w_momentum', 'w_trend')
 
 

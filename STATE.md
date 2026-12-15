@@ -2,13 +2,13 @@
 
 ## Current best metrics
 
-- Best experiment: `v1-trial-016` — corrective re-execution of v1-trial-012 after keep-gate harness fix: explore mutated weekly AVWAP trend blend
-- IS Sharpe: 0.985
-- Validation Sharpe: 1.340
-- Validation MaxDD: -8.96%
-- Validation annual one-way turnover: 25.51x
-- Trials completed in Session 1 vector loop: 16
-- Last commit hash: `69a361d`
+- Best experiment: `v1-trial-017` — exploit best trial v1-trial-016 with Gaussian neighborhood mutation
+- IS Sharpe: 1.038
+- Validation Sharpe: 1.417
+- Validation MaxDD: -7.45%
+- Validation annual one-way turnover: 25.75x
+- Trials completed in Session 1 vector loop: 17
+- Last commit hash: `2bf91d9`
 - Active branch: `session-1-autoresearch-vector`
 
 ## Active bottlenecks
@@ -19,15 +19,15 @@
 
 ## Next 5 untested hypotheses
 
-1. exploit best trial v1-trial-016 with Gaussian neighborhood mutation
-2. exploit best trial v1-trial-016 with Gaussian neighborhood mutation
-3. exploit best trial v1-trial-016 with Gaussian neighborhood mutation
-4. exploit best trial v1-trial-016 with Gaussian neighborhood mutation
-5. exploit best trial v1-trial-016 with Gaussian neighborhood mutation
+1. exploit best trial v1-trial-017 with Gaussian neighborhood mutation
+2. exploit best trial v1-trial-017 with Gaussian neighborhood mutation
+3. exploit best trial v1-trial-017 with Gaussian neighborhood mutation
+4. exploit best trial v1-trial-017 with Gaussian neighborhood mutation
+5. exploit best trial v1-trial-017 with Gaussian neighborhood mutation
 
 ## Self-review checkpoint
 
-Corrective checkpoint: re-established v1-trial-012 as incumbent after fixing the empty-reason keep-gate harness bug; erroneous discard rows were preserved append-only.
+No checkpoint reached yet.
 
 ## Locked holdout control
 
