@@ -336,9 +336,10 @@ def experiment_row(
 
 def rejection_reasons(trial: dict, best_val: float) -> list[str]:
     reasons = list(trial["audit"].get("failure_reasons", []))
-    if trial.get("eval_failure"):
-        reasons.append(trial["eval_failure"])
-        return reasons
+    if not trial.get("evaluation"):
+        if trial.get("eval_failure"):
+            reasons.append(trial["eval_failure"])
+        return reasons or ["evaluation unavailable before keep/discard gate"]
     ev = trial["evaluation"]
     val = float(ev["validation"]["Sharpe"])
     if val <= best_val + 1e-12:
