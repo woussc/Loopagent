@@ -1,12 +1,22 @@
-numpy==2.2.6
-pandas==2.2.3
-scipy==1.15.3
-scikit-learn==1.6.1
-skfolio>=0.10
-pyarrow==16.1.0
+# Shared test/runtime tooling
 pytest>=8
-yfinance>=0.2.40
-pyqlib>=0.9.7
-lightgbm==4.5.0
-cvxpy>=1.9
-msvc-runtime>=14.40; platform_system == "Windows"
+pydantic>=2.14,<3
+
+# Qlib RD loop environment (Python 3.11/3.12; pyqlib has no cp313 wheels)
+numpy==2.2.6; python_version < "3.13"
+pandas==2.2.3; python_version < "3.13"
+scipy==1.15.3; python_version < "3.13"
+scikit-learn==1.6.1; python_version < "3.13"
+skfolio>=0.10; python_version < "3.13"
+pyarrow==16.1.0; python_version < "3.13"
+yfinance>=0.2.40; python_version < "3.13"
+pyqlib>=0.9.7; python_version < "3.13"
+lightgbm==4.5.0; python_version < "3.13"
+cvxpy>=1.9; python_version < "3.13"
+msvc-runtime>=14.40; platform_system == "Windows" and python_version < "3.13"
+
+# Nautilus execution environment (nautilus_trader 2.0 RC requires Python 3.13+)
+numpy>=2.5,<3; python_version >= "3.13"
+pandas>=3.1,<4; python_version >= "3.13"
+pyarrow>=26,<27; python_version >= "3.13"
+nautilus_trader==2.0.0rc11; python_version >= "3.13"

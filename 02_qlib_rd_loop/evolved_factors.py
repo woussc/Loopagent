@@ -556,3 +556,23 @@ def deterministic_factor_round(round_idx: int, factors_per_round: int = 10) -> l
             )
         )
     return chunk
+
+
+# Reserved bounded constants for the repository-wide autonomous runner.  They
+# are intentionally separate from the Qlib expression catalog above: the
+# orchestrator may mutate only numeric assignments inside an EVOLVE-BLOCK.
+# EVOLVE-BLOCK:START
+MOMENTUM_LOOKBACK = 20
+REVERSAL_LOOKBACK = 5
+VOLATILITY_LOOKBACK = 20
+FACTOR_MUTATION_INDEX = 0
+# EVOLVE-BLOCK:END
+
+
+def factor_parameters() -> dict[str, int]:
+    return {
+        "momentum_lookback": MOMENTUM_LOOKBACK,
+        "reversal_lookback": REVERSAL_LOOKBACK,
+        "volatility_lookback": VOLATILITY_LOOKBACK,
+        "mutation_index": FACTOR_MUTATION_INDEX,
+    }
