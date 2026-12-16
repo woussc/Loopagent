@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import hashlib
 import json
+import shutil
 import subprocess
 import warnings
 
@@ -22,16 +23,65 @@ ETF_UNIVERSE = ("SPY", "QQQ", "TLT", "IEF", "GLD", "SHY")
 OHLCV_COLUMNS = ("open", "high", "low", "close", "volume")
 
 
+def artifact_recency_epoch(path: str | Path) -> int:
+    """Return the upstream commit epoch recorded beside a materialized artifact."""
+    meta_path = Path(str(path) + ".meta.json")
+    try:
+        return int(json.loads(meta_path.read_text(encoding="utf-8")).get("committed_at", 0) or 0)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return 0
+
+
+def remote_branch_refs(root: str | Path) -> list[str]:
+    """List remote branch refs, newest branch commits first."""
+    root_path = Path(root).resolve()
+    fallback = ["origin/main", "origin/session-1-autoresearch-vector", "origin/session-2-qlib-rd-loop"]
+    try:
+        proc = subprocess.run(
+            [
+                "git",
+                "for-each-ref",
+                "--sort=-committerdate",
+                "--format=%(refname:short)",
+                "refs/remotes/origin",
+            ],
+            cwd=root_path,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return fallback
+    refs = [line.strip() for line in proc.stdout.splitlines() if line.strip() and line.strip() != "origin/HEAD"]
+    return refs or fallback
+
+
+def git_path_commit_epoch(root: str | Path, ref: str, path: str) -> int:
+    try:
+        value = subprocess.check_output(
+            ["git", "log", "-1", "--format=%ct", ref, "--", path],
+            cwd=root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return int(value or 0)
+    except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
+        return 0
+
+
 @dataclass(frozen=True)
 class ArtifactDiscovery:
     root: Path
     signals_v1: Path | None
+    signals_v2: Path | None
     ml_signals_v2: Path | None
     experiments: Path | None
 
     def as_dict(self) -> dict[str, str | None]:
         return {
             "signals_v1": str(self.signals_v1) if self.signals_v1 else None,
+            "signals_v2": str(self.signals_v2) if self.signals_v2 else None,
             "ml_signals_v2": str(self.ml_signals_v2) if self.ml_signals_v2 else None,
             "experiments": str(self.experiments) if self.experiments else None,
         }
@@ -45,7 +95,7 @@ def discover_artifacts(root: str | Path) -> ArtifactDiscovery:
         candidates = [p for p in root_path.rglob(name) if ".git" not in p.parts]
         if not candidates:
             return None
-        return max(candidates, key=lambda p: p.stat().st_mtime)
+        return max(candidates, key=lambda p: (artifact_recency_epoch(p), p.stat().st_mtime))
 
     experiment_candidates = [p for p in root_path.rglob("EXPERIMENTS.jsonl") if ".git" not in p.parts]
     if not experiment_candidates and (root_path / "EXPERIMENTS.jsonl").exists():
@@ -59,22 +109,38 @@ def discover_artifacts(root: str | Path) -> ArtifactDiscovery:
             key=lambda p: (
                 parameterized_experiment_count(p),
                 read_experiment_count(p),
+                artifact_recency_epoch(p),
                 p.stat().st_mtime,
             ),
         )
     return ArtifactDiscovery(
         root=root_path,
         signals_v1=newest("signals_v1.parquet"),
+        signals_v2=newest("signals_v2.parquet"),
         ml_signals_v2=newest("ml_signals_v2.parquet"),
         experiments=experiments,
     )
 
 
+def latest_session1_signal(discovery: ArtifactDiscovery) -> Path | None:
+    """Select the newest non-invalidated Session 1 signal artifact.
+
+    Session 1 writes `signals_v2.parquet` when a methodology bug invalidates the
+    round-one holdout and policy permits exactly one superseding run.  The
+    auditor therefore prefers the newer v2 artifact while retaining v1 as the
+    normal/backward-compatible fallback.
+    """
+    candidates = [p for p in (discovery.signals_v2, discovery.signals_v1) if p is not None]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: (artifact_recency_epoch(p), p.stat().st_mtime))
+
+
 def materialize_branch_artifacts(
     root: str | Path,
     output_dir: str | Path,
-    refs: tuple[str, ...] = ("origin/session-1-autoresearch-vector", "origin/session-2-qlib-rd-loop"),
-    names: tuple[str, ...] = ("signals_v1.parquet", "ml_signals_v2.parquet", "EXPERIMENTS.jsonl"),
+    refs: tuple[str, ...] | None = None,
+    names: tuple[str, ...] = ("signals_v1.parquet", "signals_v2.parquet", "ml_signals_v2.parquet", "EXPERIMENTS.jsonl"),
 ) -> list[Path]:
     """Copy named artifacts out of upstream git refs into an ignored local cache.
 
@@ -85,6 +151,13 @@ def materialize_branch_artifacts(
     """
     root_path = Path(root).resolve()
     out_root = Path(output_dir)
+    if refs is None:
+        refs = tuple(remote_branch_refs(root_path))
+    # Remove stale materializations first: an artifact deleted or superseded upstream
+    # must not survive in the ignored cache and be mistaken for the latest output.
+    if out_root.exists():
+        shutil.rmtree(out_root)
+    out_root.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     for ref in refs:
         try:
@@ -113,6 +186,11 @@ def materialize_branch_artifacts(
             target = out_root / ref_safe / Path(path).name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(payload)
+            committed_at = git_path_commit_epoch(root_path, ref, path)
+            Path(str(target) + ".meta.json").write_text(
+                json.dumps({"ref": ref, "branch_path": path, "committed_at": committed_at}, sort_keys=True),
+                encoding="utf-8",
+            )
             written.append(target)
     return written
 
@@ -200,13 +278,13 @@ def experiment_file_candidates(root: str | Path) -> list[Path]:
 def max_experiment_count(paths: list[str | Path]) -> tuple[int, Path | None]:
     best_count = 0
     best_path: Path | None = None
-    best_key = (-1, -1, "")
+    best_key = (-1, -1, -1, "")
     for candidate in paths:
         path = Path(candidate)
         count = read_experiment_count(path)
         # Prefer logs that can actually reconstruct trials; bookkeeping files can
         # copy cumulative counts and otherwise tie on recency.
-        key = (parameterized_experiment_count(path), count, str(path))
+        key = (parameterized_experiment_count(path), count, artifact_recency_epoch(path), str(path))
         if key > best_key:
             best_key = key
             best_count = count
@@ -255,7 +333,7 @@ def load_signal_parquet(path: str | Path) -> tuple[pd.DataFrame, dict[str, str]]
 
     lower = {c: c.lower() for c in df.columns}
     asset_col = next((c for c, low in lower.items() if low in {"asset", "ticker", "symbol", "instrument"}), None)
-    value_col = next((c for c, low in lower.items() if low in {"signal", "value", "score", "weight", "prediction"}), None)
+    value_col = next((c for c, low in lower.items() if low in {"signal", "value", "score", "weight", "prediction", "ensemble"}), None)
     if asset_col and value_col:
         wide = df.pivot_table(index=df.index, columns=asset_col, values=value_col, aggfunc="last")
     else:

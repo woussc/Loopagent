@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -25,6 +27,7 @@ from allocator import (
     walkforward_allocate,
 )
 from data_adapter import max_experiment_count
+from gatekeeper_cli import append_next_hypotheses, build_zero_approval_remediation_directives
 from skfolio.optimization import InverseVolatility
 
 
@@ -163,7 +166,7 @@ def make_multiasset_session1_data(n: int = 300, seed: int = 4101) -> dict[str, p
     return data
 
 
-AUDITED_CANDIDATE_SHA256 = "c01ab587509c3ded7c8614c98cd8274b29c8739742c96ab7b9c30e3ee48bcae6"
+AUDITED_CANDIDATE_SHA256 = "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a"
 
 
 def canonical_python_sha256(payload: bytes) -> str:
@@ -286,3 +289,28 @@ def test_rebalance_fees_reduce_net_equity_denominator_in_position_drift() -> Non
         cost_path[assets].iloc[after_first_rebalance].sum()
         > free_path[assets].iloc[after_first_rebalance].sum()
     )
+
+
+def test_zero_approval_directives_are_exactly_three_and_machine_readable(tmp_path: Path) -> None:
+    overfit = SimpleNamespace(
+        dsr=0.97,
+        pbo=0.21,
+        is_sharpe=1.2,
+        oos_sharpe=-0.2,
+        retention_ratio=-0.17,
+        n_trials=31,
+    )
+    directives = build_zero_approval_remediation_directives(overfit, {"passed": True})
+    assert len(directives) == 3
+    assert {item["action"] for item in directives} == {
+        "reduce_turnover",
+        "add_regime_filter",
+        "cut_feature_count",
+    }
+    target = tmp_path / "NEXT_HYPOTHESES.md"
+    append_next_hypotheses([], target, directives=directives)
+    text = target.read_text(encoding="utf-8")
+    json_block = text.split("```json", 1)[1].split("```", 1)[0]
+    parsed = json.loads(json_block)
+    assert len(parsed) == 3
+    assert all(item["parameter_patch"] and item["success_criteria"] for item in parsed)

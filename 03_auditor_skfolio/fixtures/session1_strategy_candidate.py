@@ -12,22 +12,22 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'exploit best trial v1-trial-028 with Gaussian neighborhood mutation'
+HYPOTHESIS = 'exploit best trial v1-trial-030: mutate max_gross 0.9703416771282753→1.0, regime_window 169→220, w_avwap 0.8700593072658516→1.072990729387367'
 PARAMS = {'carry_lookback': 141,
- 'max_gross': 0.9703416771282753,
+ 'max_gross': 1.0,
  'max_weight': 0.18125440023681755,
  'min_score': -0.05436261304708333,
  'mom_lookback': 86,
  'regime_strength': 0.65,
  'regime_vol_cap': 0.38602752226808057,
- 'regime_window': 169,
+ 'regime_window': 220,
  'rev_lookback': 4,
  'smooth_span': 5,
  'top_n': 6,
  'trend_window': 95,
  'vol_target': 0.12,
  'vol_window': 56,
- 'w_avwap': 0.8700593072658516,
+ 'w_avwap': 1.072990729387367,
  'w_carry': 0.032760203269618864,
  'w_momentum': 0.3412918886175622,
  'w_reversal': 0.0,
@@ -68,15 +68,20 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
     low = data["low"].astype(float)
     volume = data["volume"].astype(float)
     tradable = data.get("tradable", pd.DataFrame(1.0, index=close.index, columns=close.columns)).astype(float)
-    returns = close.pct_change(fill_method=None)
+    active = tradable.astype(bool)
+    signal_close = close.where(active)
+    signal_high = high.where(active)
+    signal_low = low.where(active)
+    signal_volume = volume.where(active)
+    returns = signal_close.pct_change(fill_method=None)
 
-    momentum = close / close.shift(int(p["mom_lookback"])) - 1.0
-    reversal = -(close / close.shift(int(p["rev_lookback"])) - 1.0)
-    trend = close / close.rolling(int(p["trend_window"]), min_periods=max(10, int(p["trend_window"]) // 2)).mean() - 1.0
-    avwap = _weekly_avwap(high, low, close, volume)
-    avwap_dev = close / avwap - 1.0
+    momentum = signal_close / signal_close.shift(int(p["mom_lookback"])) - 1.0
+    reversal = -(signal_close / signal_close.shift(int(p["rev_lookback"])) - 1.0)
+    trend = signal_close / signal_close.rolling(int(p["trend_window"]), min_periods=max(10, int(p["trend_window"]) // 2)).mean() - 1.0
+    avwap = _weekly_avwap(signal_high, signal_low, signal_close, signal_volume)
+    avwap_dev = signal_close / avwap - 1.0
     vol = returns.rolling(int(p["vol_window"]), min_periods=max(10, int(p["vol_window"]) // 2)).std() * np.sqrt(252.0)
-    carry_proxy = (close / close.shift(int(p["carry_lookback"])) - 1.0) / vol.replace(0.0, np.nan)
+    carry_proxy = (signal_close / signal_close.shift(int(p["carry_lookback"])) - 1.0) / vol.replace(0.0, np.nan)
 
     score = (
         float(p["w_momentum"]) * _xs_z(momentum)
@@ -86,7 +91,17 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
         + float(p["w_carry"]) * _xs_z(carry_proxy)
     )
 
-    spy = close["SPY"] if "SPY" in close.columns else close.iloc[:, 0]
+    has_signal = (
+        momentum.notna()
+        | reversal.notna()
+        | trend.notna()
+        | avwap_dev.notna()
+        | carry_proxy.notna()
+    )
+    eligible = active & has_signal & vol.notna()
+    score = score.where(eligible)
+
+    spy = signal_close["SPY"] if "SPY" in signal_close.columns else signal_close.iloc[:, 0]
     spy_ret = spy.pct_change(fill_method=None)
     market_trend = spy / spy.rolling(int(p["regime_window"]), min_periods=max(20, int(p["regime_window"]) // 2)).mean() - 1.0
     market_vol = spy_ret.rolling(int(p["vol_window"]), min_periods=max(10, int(p["vol_window"]) // 2)).std() * np.sqrt(252.0)

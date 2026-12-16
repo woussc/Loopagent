@@ -36,6 +36,7 @@ from data_adapter import (
     discover_artifacts,
     download_public_etf_ohlcv,
     experiment_file_candidates,
+    latest_session1_signal,
     load_signal_parquet,
     materialize_branch_artifacts,
     max_experiment_count,
@@ -104,7 +105,11 @@ def load_harness(root: Path, start: str, end: str | None, offline: bool = False)
         "artifact_discovery": discovery.as_dict(),
         "signal_adapters": [],
     }
-    for label, path in [("signals_v1", discovery.signals_v1), ("ml_signals_v2", discovery.ml_signals_v2)]:
+    for label, path in [
+        ("signals_v1", discovery.signals_v1),
+        ("signals_v2", discovery.signals_v2),
+        ("ml_signals_v2", discovery.ml_signals_v2),
+    ]:
         if path is None:
             continue
         try:
@@ -207,16 +212,114 @@ def classify_rejections(overfit, allocator_audits: dict[str, AllocationAudit], l
     return entries
 
 
-def append_next_hypotheses(entries: list[dict], path: Path) -> None:
-    if not entries:
+def build_zero_approval_remediation_directives(overfit, leakage: dict) -> list[dict]:
+    """Build the exact three machine-readable directives required on rejection.
+
+    The directives use Session 1's existing parameter names where possible, while
+    remaining explicit enough for Session 2's ML loop to implement equivalent
+    constraints.  They are deterministic aside from the evidence metrics so
+    downstream agents can consume them without interpreting prose.
+    """
+    evidence = {
+        "dsr": round(float(overfit.dsr), 6),
+        "pbo": round(float(overfit.pbo), 6),
+        "selection_sharpe": round(float(overfit.is_sharpe), 6),
+        "locked_holdout_sharpe": round(float(overfit.oos_sharpe), 6),
+        "retention_ratio": round(float(overfit.retention_ratio), 6),
+        "n_trials": int(overfit.n_trials),
+        "leakage_passed": bool(leakage.get("passed", False)),
+    }
+    common_targets = ["session-1-autoresearch-vector", "session-2-qlib-rd-loop"]
+    return [
+        {
+            "schema_version": 1,
+            "directive_id": "remediation_reduce_turnover",
+            "target_sessions": common_targets,
+            "action": "reduce_turnover",
+            "priority": 1,
+            "parameter_patch": {
+                "smooth_span": 10,
+                "min_holding_days": 5,
+                "max_weight_change_per_day": 0.10,
+                "turnover_penalty_bps": 10,
+            },
+            "rationale": "The selection-window edge does not survive cost-adjusted locked-holdout deployment; reduce trading intensity before adding alpha complexity.",
+            "evidence": evidence,
+            "success_criteria": {
+                "locked_holdout_retention_min": 0.50,
+                "cost_adjusted_locked_holdout_sharpe_min": 0.0,
+                "annual_turnover_max": 12.0,
+            },
+        },
+        {
+            "schema_version": 1,
+            "directive_id": "remediation_add_regime_filter",
+            "target_sessions": common_targets,
+            "action": "add_regime_filter",
+            "priority": 2,
+            "parameter_patch": {
+                "regime_strength": 0.85,
+                "regime_vol_cap": 0.30,
+                "regime_window": 100,
+                "risk_off_max_gross": 0.50,
+            },
+            "rationale": "The failure is concentrated in walk-forward deployment, so exposure must contract in high-volatility or downtrend regimes instead of relying on static beta.",
+            "evidence": evidence,
+            "success_criteria": {
+                "crisis_2022_sharpe_min": -1.0,
+                "locked_holdout_retention_min": 0.50,
+                "max_drawdown_max": 0.15,
+            },
+        },
+        {
+            "schema_version": 1,
+            "directive_id": "remediation_cut_feature_count",
+            "target_sessions": common_targets,
+            "action": "cut_feature_count",
+            "priority": 3,
+            "parameter_patch": {
+                "active_feature_count_max": 3,
+                "freeze_feature_set": ["momentum", "trend", "avwap"],
+                "w_reversal": 0.0,
+                "w_carry": 0.0,
+                "pre_register_parameter_grid": True,
+            },
+            "rationale": "Exact cumulative trial count is high relative to the evidence; shrinking and pre-registering the feature/search space reduces multiple-testing noise before the next holdout run.",
+            "evidence": evidence,
+            "success_criteria": {
+                "n_trials_increment_max": 5,
+                "dsr_min": 0.95,
+                "pbo_max": 0.30,
+                "locked_holdout_retention_min": 0.50,
+            },
+        },
+    ]
+
+
+def append_next_hypotheses(entries: list[dict], path: Path, directives: list[dict] | None = None) -> None:
+    if not entries and not directives:
         return
     existing = path.read_text(encoding="utf-8") if path.exists() else "# Next Hypotheses\n"
     lines = [existing.rstrip(), "", f"## Auditor feedback — {utc_now()}", ""]
     for entry in entries:
+        compact = {key: " ".join(str(value).split()) for key, value in entry.items()}
+        if len(compact["evidence"]) > 700:
+            compact["evidence"] = "..." + compact["evidence"][-700:]
         lines.append(
             "- **{strategy}** (`{track}`): {root_cause}. Evidence: `{evidence}`. Next: {next_hypothesis}".format(
-                **entry
+                **compact
             )
+        )
+    if directives:
+        lines.extend(
+            [
+                "",
+                "### Machine-readable remediation directives",
+                "",
+                "```json",
+                json.dumps(json_safe(directives), indent=2, sort_keys=True),
+                "```",
+            ]
         )
     lines.append("")
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -383,7 +486,7 @@ def main(argv: list[str] | None = None) -> int:
     materialized = materialize_branch_artifacts(
         root,
         cache_dir / "upstream",
-        names=("signals_v1.parquet", "ml_signals_v2.parquet", "EXPERIMENTS.jsonl", "strategy_candidate.py"),
+        names=("signals_v1.parquet", "signals_v2.parquet", "ml_signals_v2.parquet", "EXPERIMENTS.jsonl", "strategy_candidate.py"),
     )
     returns, metadata = load_harness(root, args.start, args.end, offline=args.offline)
     discovery = discover_artifacts(root)
@@ -397,15 +500,17 @@ def main(argv: list[str] | None = None) -> int:
     metadata["harness_rows"] = len(returns)
     metadata["harness_assets"] = list(map(str, returns.columns))
     upstream = None
-    if discovery.signals_v1 and selected_experiments_path and n_trials > 0:
+    session1_signal = latest_session1_signal(discovery)
+    if session1_signal and selected_experiments_path and n_trials > 0:
         upstream = {
             "root": root,
-            "signals_path": discovery.signals_v1,
+            "signals_path": session1_signal,
             "experiments_path": selected_experiments_path,
             "cache_dir": cache_dir / "upstream",
             "allow_network": not args.offline,
         }
     metadata["upstream_audit_enabled"] = upstream is not None
+    metadata["selected_session1_signal"] = str(session1_signal) if session1_signal else None
 
     # Tracks A/B/C run independently in a worker pool.  Each returns structured
     # evidence; failures in one track do not suppress evidence from the others.
@@ -479,7 +584,8 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     rejection_entries = classify_rejections(overfit, allocator_audits, leakage)
-    append_next_hypotheses(rejection_entries, root / "NEXT_HYPOTHESES.md")
+    remediation_directives = build_zero_approval_remediation_directives(overfit, leakage) if not approved else []
+    append_next_hypotheses(rejection_entries, root / "NEXT_HYPOTHESES.md", directives=remediation_directives)
     update_state(root / "STATE.md", overfit, allocator_audits, leakage, metadata)
 
     payload = {
@@ -491,6 +597,7 @@ def main(argv: list[str] | None = None) -> int:
         "overfit_gate": overfit.as_dict(),
         "leakage_gate": leakage,
         "track_errors": track_errors,
+        "remediation_directives": remediation_directives,
         "metadata": metadata,
     }
     (RESULTS_DIR / "approved_strategies.json").write_text(
@@ -529,14 +636,34 @@ def main(argv: list[str] | None = None) -> int:
             "rejection_count": len(rejection_entries),
         },
     )
-    print(json.dumps(json_safe({
-        "leakage_passed": leakage.get("passed", False),
-        "overfit_passed": overfit.passed,
-        "approved_count": len(approved),
-        "track_errors": track_errors,
-        "results": str(RESULTS_DIR / "approved_strategies.json"),
-    }), indent=2))
     hard_gates_passed = bool(leakage.get("passed", False)) and bool(overfit.passed) and not track_errors
+    verdict = {
+        "schema_version": 1,
+        "generated_at": utc_now(),
+        "status": "approved" if hard_gates_passed and approved else ("error" if track_errors else "rejected"),
+        "hard_gates_passed": hard_gates_passed,
+        "leakage_passed": bool(leakage.get("passed", False)),
+        "overfit_passed": bool(overfit.passed),
+        "approved_count": len(approved),
+        "n_trials": int(n_trials),
+        "overfit_gate": overfit.as_dict(),
+        "remediation_directives": remediation_directives,
+        "ingested_signals": metadata.get("signal_adapters", []),
+        "selected_session1_signal": metadata.get("selected_session1_signal"),
+        "track_errors": track_errors,
+        "artifacts": {
+            "approved_strategies": str(RESULTS_DIR / "approved_strategies.json"),
+            "loop_verdict": str(RESULTS_DIR / "loop_verdict.json"),
+            "report": str(MODULE_DIR / "REPORT.md"),
+            "next_hypotheses": str(root / "NEXT_HYPOTHESES.md"),
+            "state": str(root / "STATE.md"),
+            "experiments": str(root_experiments_path),
+        },
+    }
+    (RESULTS_DIR / "loop_verdict.json").write_text(
+        json.dumps(json_safe(verdict), indent=2, sort_keys=True), encoding="utf-8"
+    )
+    print(json.dumps(json_safe(verdict), indent=2))
     if args.audit_only:
         return 0
     return 0 if hard_gates_passed else 1

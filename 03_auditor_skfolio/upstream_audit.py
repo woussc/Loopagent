@@ -39,7 +39,7 @@ from skfolio.model_selection import CombinatorialPurgedCV
 LOCKED_START = pd.Timestamp("2024-12-01")
 ETF_COST = 0.0010
 CRYPTO_COST = 0.0020
-AUDITED_CANDIDATE_SHA256 = "c01ab587509c3ded7c8614c98cd8274b29c8739742c96ab7b9c30e3ee48bcae6"
+AUDITED_CANDIDATE_SHA256 = "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a"
 AUDITED_CANDIDATE_PATH = Path(__file__).resolve().parent / "fixtures" / "session1_strategy_candidate.py"
 
 

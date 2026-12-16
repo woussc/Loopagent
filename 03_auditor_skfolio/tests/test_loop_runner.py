@@ -1,0 +1,49 @@
+"""Regression tests for autonomous loop orchestration helpers."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from data_adapter import ArtifactDiscovery, latest_session1_signal, load_signal_parquet
+from loop_runner import extract_json_payload
+
+
+def artifact_with_epoch(path: Path, epoch: int) -> Path:
+    path.write_bytes(b"artifact")
+    Path(str(path) + ".meta.json").write_text(json.dumps({"committed_at": epoch}), encoding="utf-8")
+    return path
+
+
+def test_latest_session1_signal_prefers_newer_superseding_v2(tmp_path: Path) -> None:
+    v1 = artifact_with_epoch(tmp_path / "signals_v1.parquet", 100)
+    v2 = artifact_with_epoch(tmp_path / "signals_v2.parquet", 200)
+    discovery = ArtifactDiscovery(root=tmp_path, signals_v1=v1, signals_v2=v2, ml_signals_v2=None, experiments=None)
+    assert latest_session1_signal(discovery) == v2
+
+
+def test_long_signal_adapter_prefers_ml_ensemble_column(tmp_path: Path) -> None:
+    path = tmp_path / "ml_signals_v2.parquet"
+    pd.DataFrame(
+        {
+            "datetime": pd.to_datetime(["2024-01-02", "2024-01-02", "2024-01-03", "2024-01-03"]),
+            "instrument": ["SPY", "QQQ", "SPY", "QQQ"],
+            "ridge": [9.0, 9.0, 9.0, 9.0],
+            "ensemble": [0.1, -0.2, 0.3, 0.4],
+        }
+    ).set_index("datetime").to_parquet(path)
+    wide, meta = load_signal_parquet(path)
+    assert meta["rows"] == "2"
+    assert abs(wide.loc[pd.Timestamp("2024-01-02"), "SPY"] - 0.1) < 1e-12
+    assert abs(wide.loc[pd.Timestamp("2024-01-03"), "QQQ"] - 0.4) < 1e-12
+
+
+def test_loop_runner_recovers_final_json_payload() -> None:
+    payload, error = extract_json_payload('warning text\n{\n  "status": "rejected",\n  "approved_count": 0\n}\n')
+    assert error is None
+    assert payload == {"status": "rejected", "approved_count": 0}
