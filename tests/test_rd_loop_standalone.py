@@ -118,6 +118,19 @@ def test_cli_flags_parse_headless_orchestrator_invocation(monkeypatch):
     assert rd_loop.resolve_repo_path(args.output_signals) == rd_loop.ROOT / "artifacts/future_signals.parquet"
 
 
+def test_evolution_leaderboard_update_preserves_frozen_model_metadata(tmp_path, monkeypatch):
+    results = tmp_path / "results"
+    results.mkdir()
+    board = results / "factors_leaderboard.json"
+    final_model = {"validation_metrics": {"ensemble": {"rank_ic": 0.016}}, "validation_remediation": [{"iteration": 1}]}
+    board.write_text(json.dumps({"final_model": final_model, "baseline": {"event": "alpha158_baseline"}}), encoding="utf-8")
+    monkeypatch.setattr(rd_loop, "RESULTS_DIR", results)
+    monkeypatch.setattr(rd_loop, "LEADERBOARD_PATH", board)
+    written = rd_loop.update_leaderboard([], [{"round": 1, "trials": 10}])
+    assert written["final_model"] == final_model
+    assert written["baseline"]["event"] == "alpha158_baseline"
+
+
 def test_production_spec_export_contains_frozen_contract(tmp_path):
     final = {
         "session": "unit-test",

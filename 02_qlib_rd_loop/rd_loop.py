@@ -1064,6 +1064,14 @@ def update_leaderboard(kept: list[dict], rounds: list[dict], extra: dict | None 
     }
     if extra:
         leaderboard.update(extra)
+    if LEADERBOARD_PATH.exists():
+        try:
+            previous = json.loads(LEADERBOARD_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            previous = {}
+        for key in ("baseline", "final_model"):
+            if key not in leaderboard and key in previous:
+                leaderboard[key] = previous[key]
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     LEADERBOARD_PATH.write_text(json.dumps(as_jsonable(leaderboard), indent=2), encoding="utf-8")
     return leaderboard
