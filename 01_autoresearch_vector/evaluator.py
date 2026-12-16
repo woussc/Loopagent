@@ -46,6 +46,8 @@ BUST_THRESHOLD = -0.25
 PERIODS_PER_YEAR = 252
 
 RESULTS_DIR = ROOT / "results"
+REPO_ROOT = ROOT.parent
+EXPERIMENTS_PATH = REPO_ROOT / "EXPERIMENTS.jsonl"
 
 
 def slice_panel(data: dict[str, pd.DataFrame], start: pd.Timestamp, end: pd.Timestamp) -> dict[str, pd.DataFrame]:
@@ -243,7 +245,32 @@ def final_result_path(round_label: str = "v1") -> Path:
     return RESULTS_DIR / f"final_evaluation{suffix}.json"
 
 
+def registered_round_labels() -> set[str]:
+    labels = {"v1"}
+    if not EXPERIMENTS_PATH.exists():
+        return labels
+    for line in EXPERIMENTS_PATH.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if row.get("event") == "round_status" and row.get("status") == "invalidated_methodology_bug":
+            round_name = str(row.get("round", ""))
+            if round_name.startswith("v") and round_name[1:].isdigit():
+                labels.add(f"v{int(round_name[1:]) + 1}")
+    return labels
+
+
+def assert_round_registered(round_label: str) -> None:
+    if round_label not in registered_round_labels():
+        raise RuntimeError(
+            f"round {round_label} is not registered in EXPERIMENTS.jsonl; "
+            "invalidate the prior round before consuming another locked holdout"
+        )
+
+
 def assert_locked_holdout_unused(round_label: str = "v1") -> None:
+    assert_round_registered(round_label)
     final_path = final_result_path(round_label)
     if final_path.exists():
         raise RuntimeError(
