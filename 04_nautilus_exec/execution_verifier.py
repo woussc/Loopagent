@@ -323,8 +323,17 @@ def run_stress_matrix(
 
         all_iterations = [x for case in cases.values() for x in case["iterations"]]
         all_sharpes = [x["event_sharpe"] for x in all_iterations]
-        best_iteration = max(all_iterations, key=lambda x: x["event_sharpe"], default={})
         best_sharpe = max(all_sharpes, default=0.0)
+        gate_candidate = cases.get("2_tick_delayed_2x_fee", {}).get("best", {})
+        gate_dsr = audit_mod.deflated_sharpe_ratio(
+            float(gate_candidate.get("event_sharpe", 0.0) or 0.0),
+            all_sharpes,
+            int(gate_candidate.get("return_count", 0) or 0),
+            float(gate_candidate.get("skewness", 0.0) or 0.0),
+            float(gate_candidate.get("kurtosis", 3.0) or 3.0),
+        )
+        if gate_candidate:
+            gate_candidate["dsr"] = gate_dsr
         report = {
             "metadata": {
                 "generated_utc": datetime.now(UTC).isoformat(),
@@ -342,13 +351,9 @@ def run_stress_matrix(
             "stress_cases": cases,
             "summary": {
                 "best_sharpe": best_sharpe,
-                "dsr": audit_mod.deflated_sharpe_ratio(
-                    best_sharpe,
-                    all_sharpes,
-                    int(best_iteration.get("return_count", 0) or 0),
-                    float(best_iteration.get("skewness", 0.0) or 0.0),
-                    float(best_iteration.get("kurtosis", 3.0) or 3.0),
-                ),
+                "dsr": gate_dsr,
+                "dsr_case": gate_candidate.get("case", "2_tick_delayed_2x_fee"),
+                "dsr_dead_band": gate_candidate.get("dead_band", 0.0),
                 "n_trials": len(all_sharpes),
                 "max_sharpe_decay": max((x["sharpe_decay"] for case in cases.values() for x in case["iterations"]), default=0.0),
                 "min_sharpe_decay": min((x["sharpe_decay"] for case in cases.values() for x in case["iterations"]), default=0.0),

@@ -17,7 +17,7 @@ Source: `04_nautilus_exec/execution_stress_report.json` generated from determini
 - Vectorized reference Sharpe: `2.183450065862034`
 - Best event-driven Sharpe: `2.2049234546241356`
 - PBO proxy: `0.0`
-- DSR proxy: `0.9391417534787077` across the 9 trials in the current verifier batch
+- DSR proxy: `0.9328877062439163` for the best `2_tick_delayed_2x_fee` candidate across the 9 trials in the current verifier batch
 - Best dead-band by case: `0.06` for all three friction cases
 - Best Sharpe by case:
   - `0_tick_baseline`: `2.2049234546241356`

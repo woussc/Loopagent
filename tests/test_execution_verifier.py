@@ -37,8 +37,10 @@ def test_ntick_slippage_model_offsets_prices():
 
 def test_stress_matrix_reruns_preserve_unique_ledgers_and_audits(tmp_path):
     (tmp_path / "04_nautilus_exec").mkdir()
+    report = ev.run_stress_matrix(tmp_path, rows=30, seed=3, dead_bands=(0.0,), write_artifacts=True)
     ev.run_stress_matrix(tmp_path, rows=30, seed=3, dead_bands=(0.0,), write_artifacts=True)
-    ev.run_stress_matrix(tmp_path, rows=30, seed=3, dead_bands=(0.0,), write_artifacts=True)
+    assert report["summary"]["dsr_case"] == "2_tick_delayed_2x_fee"
+    assert report["summary"]["dsr"] == report["stress_cases"]["2_tick_delayed_2x_fee"]["best"]["dsr"]
     rows = [__import__("json").loads(line) for line in (tmp_path / "EXPERIMENTS.jsonl").read_text().splitlines()]
     assert len(rows) == 6
     assert len({row["experiment_id"] for row in rows}) == 6
