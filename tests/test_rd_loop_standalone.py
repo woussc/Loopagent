@@ -154,6 +154,18 @@ def test_production_spec_export_contains_frozen_contract(tmp_path):
     assert spec["rolling_validation_protocol"]["label_embargo_sessions_before_prediction_cutoff"] == 2
     assert spec["final_fit"]["purged_fit_cutoff"] == "2024-11-27"
 
-    final["signals_path"] = r"C:\other-checkout\Loopagent\02_qlib_rd_loop\results\custom_signals.parquet"
-    derived = rd_loop.export_production_model_spec(final, output_path=out)
-    assert derived["artifacts"]["signals_path"] == "02_qlib_rd_loop/results/custom_signals.parquet"
+    relative = rd_loop.resolve_recorded_artifact_path("artifacts/02_qlib_rd_loop/custom_signals.parquet")
+    assert relative == rd_loop.ROOT / "artifacts/02_qlib_rd_loop/custom_signals.parquet"
+
+
+def test_recorded_absolute_artifact_remaps_only_when_candidate_exists(tmp_path, monkeypatch):
+    loop = tmp_path / "02_qlib_rd_loop"
+    candidate = loop / "results" / "custom_signals.parquet"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_bytes(b"signals")
+    monkeypatch.setattr(rd_loop, "ROOT", tmp_path)
+    monkeypatch.setattr(rd_loop, "LOOP_DIR", loop)
+    resolved = rd_loop.resolve_recorded_artifact_path(r"C:\other-checkout\Loopagent\02_qlib_rd_loop\results\custom_signals.parquet")
+    assert resolved == candidate
+    missing = rd_loop.resolve_recorded_artifact_path(r"C:\other-checkout\Loopagent\02_qlib_rd_loop\results\missing.parquet")
+    assert missing == Path(r"C:\other-checkout\Loopagent\02_qlib_rd_loop\results\missing.parquet")

@@ -158,12 +158,28 @@ def portable_path(path: str | Path) -> str:
 
 
 def resolve_recorded_artifact_path(recorded_path: str | Path) -> Path:
-    """Resolve a ledger artifact path across OSes and checkout locations."""
-    raw = str(recorded_path).replace("\\", "/")
+    """Resolve a ledger artifact path across OSes and checkout locations.
+
+    Relative artifact paths are repository-relative even when they happen to
+    contain the loop directory name.  Machine-specific absolute paths are used
+    verbatim when present; otherwise they are remapped into this checkout only
+    when the corresponding in-repository artifact actually exists.
+    """
+    original = str(recorded_path)
+    raw = original.replace("\\", "/")
+    absolute_any_os = raw.startswith("/") or raw.startswith("//") or bool(re.match(r"^[A-Za-z]:/", raw))
+    if not absolute_any_os:
+        return resolve_repo_path(original)
+
+    recorded = Path(original)
+    if recorded.exists():
+        return recorded
     marker = "02_qlib_rd_loop/"
     if marker in raw:
-        return LOOP_DIR / raw.split(marker, 1)[1]
-    return resolve_repo_path(raw)
+        candidate = LOOP_DIR / raw.split(marker, 1)[1]
+        if candidate.exists():
+            return candidate
+    return recorded
 
 
 def init_qlib(qlib_dir: Path):
