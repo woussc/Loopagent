@@ -755,7 +755,7 @@ def update_state(rounds: list[dict], kept: list[dict], final: dict | None = None
         "- Branch: `session-2-qlib-rd-loop`.",
         "- Qlib dataset: 30 liquid US ETFs + 30 large-cap liquid equities, adjusted daily OHLCV, 2015-01-02 through 2026-12-01.",
         "- `ml_signals_v2.parquet`: " + ("present in `02_qlib_rd_loop/results/`." if SIGNALS_PATH.exists() else "not present yet."),
-        "- `EXPERIMENTS.jsonl`: append-only trial ledger; rejected and kept trials are both retained.",
+        "- `EXPERIMENTS.jsonl`: audit-preserving trial ledger; invalidated entries are retained and corrections are appended.",
         "",
         "## Active quality gates",
         "",
@@ -805,7 +805,7 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
         "- Reference architecture: alternating hypothesis/proposal, implementation, validation measurement, audit feedback, and iterative evolution patterned after RD-Agent(Q).",
         "- Baseline: Qlib `Alpha158` features with CPU tabular LightGBM and Ridge; final validation signals use annual expanding walk-forward refits, then one pre-holdout refit after feature selection is frozen.",
         "- Factor evaluation: validation-only cross-sectional RankIC, ICIR, rank turnover, coverage, leakage scan, and maximum Spearman correlation with already accepted factors.",
-        "- Locked holdout is evaluated exactly once after model selection, using Qlib `TopkDropoutStrategy` with 10 bps cost on open and close.",
+        "- The original flawed holdout run is retained as invalidated audit evidence; the user-authorized corrected superseding holdout is evaluated once after model selection, using Qlib `TopkDropoutStrategy` with 10 bps cost on open and close.",
         "",
         "## Temporal splits",
         "",
@@ -813,7 +813,7 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
         "|---|---:|---:|---|",
         f"| train | {TRAIN_START} | {TRAIN_END} | model fitting |",
         f"| validation | {VALID_START} | {validation_end_display} | factor audit, early stopping, permutation pruning (purged end) |",
-        f"| locked holdout | {HOLDOUT_START} | {HOLDOUT_END} | one final evaluation |",
+        f"| locked holdout | {HOLDOUT_START} | {HOLDOUT_END} | one corrected final evaluation |",
         "",
     ]
     if baseline:
