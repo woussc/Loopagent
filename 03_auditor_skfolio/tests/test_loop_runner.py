@@ -10,7 +10,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data_adapter import ArtifactDiscovery, latest_session1_signal, load_signal_parquet
+from data_adapter import ArtifactDiscovery, latest_session1_signal, load_signal_parquet, trusted_artifact_ref
 from loop_runner import extract_json_payload
 
 
@@ -47,3 +47,10 @@ def test_loop_runner_recovers_final_json_payload() -> None:
     payload, error = extract_json_payload('warning text\n{\n  "status": "rejected",\n  "approved_count": 0\n}\n')
     assert error is None
     assert payload == {"status": "rejected", "approved_count": 0}
+
+
+def test_untrusted_sibling_branch_cannot_supply_session_evidence() -> None:
+    assert trusted_artifact_ref("origin/session-1-autoresearch-vector", "01_autoresearch_vector/results/signals_v1.parquet")
+    assert trusted_artifact_ref("origin/session-2-qlib-rd-loop", "02_qlib_rd_loop/results/ml_signals_v2.parquet")
+    assert not trusted_artifact_ref("origin/session-4-nautilus-orchestrator", "01_autoresearch_vector/results/signals_v1.parquet")
+    assert not trusted_artifact_ref("origin/evil-branch", "EXPERIMENTS.jsonl")

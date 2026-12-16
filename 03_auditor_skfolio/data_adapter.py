@@ -70,6 +70,29 @@ def git_path_commit_epoch(root: str | Path, ref: str, path: str) -> int:
         return 0
 
 
+SESSION1_REFS = {"main", "session-1-autoresearch-vector"}
+SESSION2_REFS = {"main", "session-2-qlib-rd-loop"}
+TRUSTED_ARTIFACT_REFS = {
+    "signals_v1.parquet": SESSION1_REFS,
+    "signals_v2.parquet": SESSION1_REFS,
+    "strategy_candidate.py": SESSION1_REFS,
+    "ml_signals_v2.parquet": SESSION2_REFS,
+    "EXPERIMENTS.jsonl": SESSION1_REFS | SESSION2_REFS,
+}
+
+
+def trusted_artifact_ref(ref: str, path: str | Path) -> bool:
+    """Return whether a branch is authoritative for a named evidence artifact.
+
+    Artifact names are security-sensitive evidence inputs.  Dynamic sibling-branch
+    discovery may scan every remote ref, but only the research branch that owns a
+    artifact family (or `main` after merge) may supply it to the auditor.
+    """
+    branch = ref.removeprefix("origin/")
+    allowed = TRUSTED_ARTIFACT_REFS.get(Path(path).name, set())
+    return branch in allowed
+
+
 @dataclass(frozen=True)
 class ArtifactDiscovery:
     root: Path
@@ -177,7 +200,7 @@ def materialize_branch_artifacts(
             continue
         ref_safe = ref.replace("origin/", "").replace("/", "_")
         for path in listing.splitlines():
-            if Path(path).name not in names:
+            if Path(path).name not in names or not trusted_artifact_ref(ref, path):
                 continue
             try:
                 payload = subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=root_path)
