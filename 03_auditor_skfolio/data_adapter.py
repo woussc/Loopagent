@@ -623,22 +623,37 @@ def download_asset_ohlcv(
     return panel, "asset-deterministic-fallback"
 
 
+def flat_preinception_fill(series: pd.Series) -> pd.Series:
+    """Fill pre-inception slots flat while filling later gaps only causally."""
+    first = series.first_valid_index()
+    if first is None:
+        return series
+    out = series.ffill()
+    out.loc[:first] = series.loc[first]
+    return out
+
+
 def market_data_for_index(panel: pd.DataFrame, tickers: list[str] | tuple[str, ...], index: pd.DatetimeIndex) -> dict[str, pd.DataFrame]:
     """Align a long OHLCV panel to the exact signal calendar and column order."""
     tickers = [str(t).upper() for t in tickers]
     data: dict[str, pd.DataFrame] = {}
+    raw_close = panel.pivot(index="date", columns="ticker", values="close").sort_index().reindex(columns=tickers)
+    raw_close.index = pd.to_datetime(raw_close.index).tz_localize(None)
+    raw_close = raw_close.reindex(index)
+    data["tradable"] = raw_close.notna().astype(float)
     for field in OHLCV_COLUMNS:
         wide = panel.pivot(index="date", columns="ticker", values=field).sort_index()
         wide = wide.reindex(columns=tickers)
         wide.index = pd.to_datetime(wide.index).tz_localize(None)
-        wide = wide.reindex(index).ffill()
+        wide = wide.reindex(index)
         if field == "volume":
             wide = wide.fillna(0.0)
+        else:
+            # Match Session 1's execution panel: late-listed assets have flat
+            # pre-inception placeholders for valuation, while `tradable` remains
+            # false there; post-inception gaps are filled only from prior rows.
+            wide = wide.apply(flat_preinception_fill, axis=0)
         data[field] = wide.astype(float)
-    data["tradable"] = data["close"].notna().astype(float)
-    # Once an asset has started, keep prices/ffill; before inception tradable is zero.
-    for field in ("open", "high", "low", "close"):
-        data[field] = data[field].ffill().fillna(0.0)
     return data
 
 

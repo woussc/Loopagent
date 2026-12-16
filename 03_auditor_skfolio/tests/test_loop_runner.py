@@ -11,7 +11,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data_adapter import ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, latest_session1_signal, load_signal_parquet, trusted_artifact_ref
+from data_adapter import ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, latest_session1_signal, load_signal_parquet, market_data_for_index, trusted_artifact_ref
 from loop_runner import build_gatekeeper_command, extract_json_payload
 from upstream_audit import reviewed_candidate_spec
 
@@ -114,3 +114,19 @@ def test_online_run_replaces_synthetic_asset_cache(tmp_path: Path, monkeypatch) 
     assert len(real) == len(dates)
     assert np.allclose(real["close"], 100.0)
     assert not real["close"].equals(synthetic["close"]) or len(real) != len(synthetic)
+
+
+def test_market_data_flat_fills_preinception_but_marks_untradable() -> None:
+    dates = pd.bdate_range("2024-01-01", periods=5)
+    rows = []
+    for i, date in enumerate(dates):
+        rows.append({"date": date, "ticker": "BBB", "open": 20.0, "high": 21.0, "low": 19.0, "close": 20.0 + i, "volume": 1000.0})
+    for i in [2, 4]:
+        rows.append({"date": dates[i], "ticker": "AAA", "open": 10.0, "high": 11.0, "low": 9.0, "close": 10.0 + i, "volume": 500.0})
+    panel = pd.DataFrame(rows)
+    data = market_data_for_index(panel, ["AAA", "BBB"], pd.DatetimeIndex(dates))
+    assert data["close"].loc[dates[0], "AAA"] == 12.0
+    assert data["tradable"].loc[dates[0], "AAA"] == 0.0
+    assert data["tradable"].loc[dates[2], "AAA"] == 1.0
+    assert data["close"].loc[dates[3], "AAA"] == 12.0
+    assert data["tradable"].loc[dates[3], "AAA"] == 0.0
