@@ -44,6 +44,7 @@ EXECUTION_LAG_BARS = 1
 STABILITY_DROP_LIMIT = 0.40
 BUST_THRESHOLD = -0.25
 PERIODS_PER_YEAR = 252
+INIT_CASH = 100000.0
 
 RESULTS_DIR = ROOT / "results"
 REPO_ROOT = ROOT.parent
@@ -113,18 +114,22 @@ def simulate_window(
         val_price=valuation,
         fees=_cost_frame(close.index, close.columns),
         freq="D",
-        init_cash=100000.0,
+        init_cash=INIT_CASH,
     )
     value = pf.value()
     if isinstance(value, pd.DataFrame):
         value = value.iloc[:, 0]
     value = value.astype(float)
-    returns = value.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan).dropna()
+    later_returns = value.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan).dropna()
+    first_return = pd.Series([value.iloc[0] / INIT_CASH - 1.0], index=[value.index[0]])
+    returns = pd.concat([first_return, later_returns]).replace([np.inf, -np.inf], np.nan).dropna()
 
-    ann_ret = (value.iloc[-1] / value.iloc[0]) ** (PERIODS_PER_YEAR / max(1, len(returns))) - 1.0
+    total_return = float(value.iloc[-1] / INIT_CASH - 1.0)
+    ann_ret = (value.iloc[-1] / INIT_CASH) ** (PERIODS_PER_YEAR / max(1, len(returns))) - 1.0
     ann_vol = float(returns.std() * np.sqrt(PERIODS_PER_YEAR)) if len(returns) else 0.0
     sharpe = float(qs.stats.sharpe(returns, periods=PERIODS_PER_YEAR)) if len(returns) else 0.0
-    drawdown = value / value.cummax() - 1.0
+    peak = value.cummax().clip(lower=INIT_CASH)
+    drawdown = value / peak - 1.0
     maxdd = float(drawdown.min())
     turnover_targets = target.ffill().fillna(0.0)
     one_way_turnover = float(turnover_targets.diff().abs().sum(axis=1).mean() * PERIODS_PER_YEAR / 2.0)
@@ -133,7 +138,7 @@ def simulate_window(
         "start": str(start.date()),
         "end": str(end.date()),
         "rows": int(len(close)),
-        "total_return": float(value.iloc[-1] / value.iloc[0] - 1.0),
+        "total_return": total_return,
         "CAGR": float(ann_ret),
         "ann_vol": ann_vol,
         "Sharpe": sharpe,
