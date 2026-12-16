@@ -66,10 +66,12 @@ jobs:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ROUNDS_INPUT: ${{ inputs.rounds }}
+          LLM_PROVIDER_INPUT: ${{ inputs.llm_provider }}
         run: >
           python 02_qlib_rd_loop/rd_loop.py
-          --rounds "${{ inputs.rounds }}"
-          --llm-provider "${{ inputs.llm_provider }}"
+          --rounds "$ROUNDS_INPUT"
+          --llm-provider "$LLM_PROVIDER_INPUT"
           --output-signals 02_qlib_rd_loop/results/ml_signals_v2.parquet
           --skip-baseline
           --skip-final
