@@ -103,10 +103,10 @@
   },
   "approved_count": 0,
   "approved_strategies": [],
-  "generated_at": "2026-12-16T00:54:38Z",
+  "generated_at": "2026-12-16T01:03:18Z",
   "leakage_gate": {
     "command": "C:\\Program Files\\Python313\\python.exe -m pytest C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\tests -q",
-    "output_tail": "..............................                                           [100%]\n30 passed in 3.44s\n",
+    "output_tail": "................................                                         [100%]\n32 passed in 3.81s\n",
     "passed": true,
     "returncode": 0
   },
@@ -147,7 +147,7 @@
       "generation_errors": {},
       "locked_holdout_rows": 501,
       "locked_holdout_start": "2024-12-01",
-      "market_data_provenance": "asset-cache",
+      "market_data_provenance": "asset-yfinance",
       "mode": "upstream_session1_signals",
       "reviewed_candidate_fixture": "session1_strategy_candidate_v2.py",
       "reviewed_candidate_sha256": "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a",
@@ -190,20 +190,20 @@
     "upstream_audit_enabled": true
   },
   "overfit_gate": {
-    "dsr": 0.913936136860586,
-    "is_sharpe": 1.1100559223095885,
+    "dsr": 0.9139362870059227,
+    "is_sharpe": 1.110056221425788,
     "n_trials": 41,
-    "oos_sharpe": -0.41192260556388977,
+    "oos_sharpe": -0.41192293205309455,
     "passed": false,
     "pbo": 0.2857142857142857,
     "random_null_percentile": 0.012,
-    "random_null_sharpe_mean": 0.04892924108075039,
-    "random_null_sharpe_p95": 0.40478575685803814,
+    "random_null_sharpe_mean": 0.048929223771851514,
+    "random_null_sharpe_p95": 0.40478544071750683,
     "reasons": [
       "DSR 0.914 below 0.950 after exact cumulative N_trials=41",
       "locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41)"
     ],
-    "retention_ratio": -0.37108275113459266
+    "retention_ratio": -0.37108294526200564
   },
   "remediation_directives": [
     {
@@ -306,6 +306,6 @@
       ]
     }
   ],
-  "started_at": "2026-12-16T00:53:51Z",
+  "started_at": "2026-12-16T01:02:27Z",
   "track_errors": {}
 }

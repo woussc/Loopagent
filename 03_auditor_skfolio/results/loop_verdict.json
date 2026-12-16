@@ -8,7 +8,7 @@
     "report": "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\REPORT.md",
     "state": "C:\\Users\\Administrator\\repos\\Loopagent\\STATE.md"
   },
-  "generated_at": "2026-12-16T00:54:38Z",
+  "generated_at": "2026-12-16T01:03:18Z",
   "hard_gates_passed": false,
   "ingested_signals": [
     {
@@ -36,20 +36,20 @@
   "leakage_passed": true,
   "n_trials": 41,
   "overfit_gate": {
-    "dsr": 0.913936136860586,
-    "is_sharpe": 1.1100559223095885,
+    "dsr": 0.9139362870059227,
+    "is_sharpe": 1.110056221425788,
     "n_trials": 41,
-    "oos_sharpe": -0.41192260556388977,
+    "oos_sharpe": -0.41192293205309455,
     "passed": false,
     "pbo": 0.2857142857142857,
     "random_null_percentile": 0.012,
-    "random_null_sharpe_mean": 0.04892924108075039,
-    "random_null_sharpe_p95": 0.40478575685803814,
+    "random_null_sharpe_mean": 0.048929223771851514,
+    "random_null_sharpe_p95": 0.40478544071750683,
     "reasons": [
       "DSR 0.914 below 0.950 after exact cumulative N_trials=41",
       "locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41)"
     ],
-    "retention_ratio": -0.37108275113459266
+    "retention_ratio": -0.37108294526200564
   },
   "overfit_passed": false,
   "remediation_directives": [
