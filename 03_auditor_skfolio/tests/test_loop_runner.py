@@ -191,6 +191,28 @@ def test_partial_download_does_not_overwrite_complete_asset_cache(tmp_path: Path
     # Drop the metadata sidecar so the online path is forced to refresh the legacy cache.
     Path(str(cache_file) + ".meta.json").unlink()
     panel, refreshed_provenance = download_asset_ohlcv(["AAA", "BBB"], "2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=True)
-    assert refreshed_provenance == "asset-cache-unknown"
-    assert set(panel["ticker"]) == {"AAA", "BBB"}
+    assert refreshed_provenance == "asset-yfinance-partial"
+    assert set(panel["ticker"]) == {"AAA"}
     assert set(pd.read_parquet(cache_file)["ticker"]) == {"AAA", "BBB"}
+
+
+def test_partial_real_download_preferred_over_complete_synthetic_cache(tmp_path: Path, monkeypatch) -> None:
+    import yfinance as yf
+
+    synthetic, synthetic_provenance = download_asset_ohlcv(["AAA", "BBB"], "2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=False)
+    assert synthetic_provenance == "asset-deterministic-fallback"
+    assert set(synthetic["ticker"]) == {"AAA", "BBB"}
+    cache_file = next(tmp_path.glob("asset_ohlcv_*.parquet"))
+
+    dates = pd.bdate_range("2024-01-01", "2024-01-09")
+    fields = ["Open", "High", "Low", "Close", "Volume"]
+    columns = pd.MultiIndex.from_product([fields, ["AAA"]])
+    raw = pd.DataFrame(100.0, index=dates, columns=columns)
+    raw[("Volume", "AAA")] = 1000.0
+    monkeypatch.setattr(yf, "download", lambda *args, **kwargs: raw)
+
+    panel, provenance = download_asset_ohlcv(["AAA", "BBB"], "2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=True)
+    assert provenance == "asset-yfinance-partial"
+    assert set(panel["ticker"]) == {"AAA"}
+    cached = pd.read_parquet(cache_file)
+    assert set(cached["ticker"]) == {"AAA", "BBB"}

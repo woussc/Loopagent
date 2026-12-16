@@ -523,8 +523,6 @@ def download_public_etf_ohlcv(
                 panel["date"] = pd.to_datetime(panel["date"]).dt.tz_localize(None)
                 panel = panel.sort_values(["date", "ticker"]).reset_index(drop=True)
                 missing = panel_missing_tickers(panel, ETF_UNIVERSE)
-                if missing and cached_panel is not None and not panel_missing_tickers(cached_panel, ETF_UNIVERSE):
-                    return cached_panel, cached_provenance or "public-etf-cache-unknown"
                 if cache_path is not None and not missing:
                     write_panel_cache_if_complete(cache_path, panel, ETF_UNIVERSE, "public-etf-yfinance")
                 return panel, "public-etf-yfinance" + ("-partial" if missing else "")
@@ -613,8 +611,6 @@ def download_asset_ohlcv(
                     panel["date"] = pd.to_datetime(panel["date"]).dt.tz_localize(None)
                     panel = panel.sort_values(["date", "ticker"]).reset_index(drop=True)
                     missing = panel_missing_tickers(panel, tickers)
-                    if missing and cached_panel is not None and not panel_missing_tickers(cached_panel, tickers):
-                        return cached_panel, cached_provenance or "asset-cache-unknown"
                     if cache_path is not None and not missing:
                         write_panel_cache_if_complete(cache_path, panel, tickers, "asset-yfinance")
                     return panel, "asset-yfinance" + ("-partial" if missing else "")
