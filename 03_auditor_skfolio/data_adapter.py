@@ -159,6 +159,20 @@ def latest_session1_signal(discovery: ArtifactDiscovery) -> Path | None:
     return max(candidates, key=lambda p: (artifact_recency_epoch(p), p.stat().st_mtime))
 
 
+def clear_materialized_artifacts(out_root: str | Path) -> None:
+    """Delete stale branch evidence while preserving reusable market-data caches."""
+    root = Path(out_root)
+    if not root.exists():
+        return
+    for child in root.iterdir():
+        if child.is_file() and child.name.startswith("asset_ohlcv_") and child.suffix == ".parquet":
+            continue
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
 def materialize_branch_artifacts(
     root: str | Path,
     output_dir: str | Path,
@@ -178,8 +192,9 @@ def materialize_branch_artifacts(
         refs = tuple(remote_branch_refs(root_path))
     # Remove stale materializations first: an artifact deleted or superseded upstream
     # must not survive in the ignored cache and be mistaken for the latest output.
-    if out_root.exists():
-        shutil.rmtree(out_root)
+    # Downloaded asset-price caches are keyed by ticker/date range and are reusable,
+    # including by intentional offline reruns, so they are not branch evidence.
+    clear_materialized_artifacts(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     for ref in refs:

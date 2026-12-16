@@ -10,7 +10,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data_adapter import ArtifactDiscovery, latest_session1_signal, load_signal_parquet, trusted_artifact_ref
+from data_adapter import ArtifactDiscovery, clear_materialized_artifacts, latest_session1_signal, load_signal_parquet, trusted_artifact_ref
 from loop_runner import extract_json_payload
 
 
@@ -54,3 +54,14 @@ def test_untrusted_sibling_branch_cannot_supply_session_evidence() -> None:
     assert trusted_artifact_ref("origin/session-2-qlib-rd-loop", "02_qlib_rd_loop/results/ml_signals_v2.parquet")
     assert not trusted_artifact_ref("origin/session-4-nautilus-orchestrator", "01_autoresearch_vector/results/signals_v1.parquet")
     assert not trusted_artifact_ref("origin/evil-branch", "EXPERIMENTS.jsonl")
+
+
+def test_materialization_cleanup_preserves_price_cache(tmp_path: Path) -> None:
+    price_cache = tmp_path / "asset_ohlcv_cached.parquet"
+    price_cache.write_bytes(b"prices")
+    stale_dir = tmp_path / "session-1-autoresearch-vector"
+    stale_dir.mkdir()
+    (stale_dir / "signals_v1.parquet").write_bytes(b"stale")
+    clear_materialized_artifacts(tmp_path)
+    assert price_cache.read_bytes() == b"prices"
+    assert not stale_dir.exists()
