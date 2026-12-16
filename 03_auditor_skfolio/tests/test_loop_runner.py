@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from data_adapter import ETF_UNIVERSE, ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, download_public_etf_ohlcv, latest_session1_signal, load_signal_parquet, market_data_for_index, trusted_artifact_ref
 from loop_runner import build_gatekeeper_command, extract_json_payload
 from upstream_audit import reviewed_candidate_spec
+from gatekeeper_cli import signal_adapter_errors
 
 
 def artifact_with_epoch(path: Path, epoch: int) -> Path:
@@ -150,3 +151,10 @@ def test_online_public_etf_run_replaces_synthetic_cache(tmp_path: Path, monkeypa
     assert real_provenance == "public-etf-yfinance"
     assert set(real["ticker"]) == set(ETF_UNIVERSE)
     assert np.allclose(real["close"], 100.0)
+
+
+def test_signal_adapter_errors_are_fail_closed_evidence() -> None:
+    errors = signal_adapter_errors(
+        {"signal_adapters": [{"label": "ml_signals_v2", "status": "adapter_error", "error": "bad parquet"}, {"label": "signals_v1", "status": "loaded"}]}
+    )
+    assert errors == {"ml_signals_v2": "bad parquet"}

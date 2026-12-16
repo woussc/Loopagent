@@ -122,6 +122,14 @@ def load_harness(root: Path, start: str, end: str | None, offline: bool = False)
     return returns, metadata
 
 
+def signal_adapter_errors(metadata: dict) -> dict[str, str]:
+    return {
+        str(item.get("label", "unknown")): str(item.get("error", "adapter failed"))
+        for item in metadata.get("signal_adapters", [])
+        if item.get("status") != "loaded"
+    }
+
+
 def run_track_b_overfit(
     returns: pd.DataFrame,
     n_trials: int,
@@ -489,6 +497,7 @@ def main(argv: list[str] | None = None) -> int:
         names=("signals_v1.parquet", "signals_v2.parquet", "ml_signals_v2.parquet", "EXPERIMENTS.jsonl", "strategy_candidate.py"),
     )
     returns, metadata = load_harness(root, args.start, args.end, offline=args.offline)
+    ingestion_errors = signal_adapter_errors(metadata)
     discovery = discover_artifacts(root)
     experiment_candidates = experiment_file_candidates(root)
     n_trials, selected_experiments_path = max_experiment_count(experiment_candidates)
@@ -522,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
     allocator_pnl: dict[str, pd.Series] = {}
     allocator_paths: dict[str, pd.DataFrame] = {}
     track_errors: dict[str, str] = {}
+    if ingestion_errors:
+        track_errors["artifact_ingestion"] = json.dumps(json_safe(ingestion_errors), sort_keys=True)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {}
