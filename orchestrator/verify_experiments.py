@@ -6,6 +6,22 @@ import sys
 from pathlib import Path
 
 REQUIRED_KEYS = {"experiment_id", "module", "timestamp_utc", "case", "iteration", "params", "metrics", "no_leakage_checks"}
+VECTOR_TRIAL_KEYS = {
+    "experiment_id",
+    "timestamp",
+    "session",
+    "branch",
+    "hypothesis",
+    "N_trials_cumulative",
+    "IS_Sharpe",
+    "Val_Sharpe",
+    "MaxDD",
+    "turnover",
+    "keep_or_discard",
+    "failure_reason",
+    "params",
+}
+VECTOR_MARKERS = {"IS_Sharpe", "Val_Sharpe", "N_trials_cumulative", "keep_or_discard"}
 
 
 def verify(path: Path) -> dict:
@@ -21,15 +37,21 @@ def verify(path: Path) -> dict:
         except json.JSONDecodeError as exc:
             errors.append(f"line {lineno}: invalid JSON: {exc}")
             continue
-        if "event" in row:
-            # Research modules append heterogeneous audit events rather than the
-            # execution-trial schema.  They still require a timestamp for ordering.
-            missing = [] if ("timestamp" in row or "timestamp_utc" in row) else ["timestamp"]
-        else:
+        if row.get("module") == "04_nautilus_exec":
             missing = sorted(REQUIRED_KEYS - set(row))
+        elif row.get("event") == "round_status":
+            missing = sorted({"timestamp", "event", "round", "status"} - set(row))
+        elif "event" in row:
+            # Qlib/RD and audit events are heterogeneous records and do not use
+            # the execution/vector trial schema. They still require a timestamp.
+            missing = [] if ("timestamp" in row or "timestamp_utc" in row) else ["timestamp"]
+        elif VECTOR_MARKERS & set(row):
+            missing = sorted(VECTOR_TRIAL_KEYS - set(row))
+        else:
+            missing = sorted(VECTOR_TRIAL_KEYS - set(row))
         if missing:
             errors.append(f"line {lineno}: missing keys {missing}")
-        if "event" not in row and not isinstance(row.get("metrics"), dict):
+        if row.get("module") == "04_nautilus_exec" and not isinstance(row.get("metrics"), dict):
             errors.append(f"line {lineno}: metrics is not an object")
         rows.append(row)
     if not rows:

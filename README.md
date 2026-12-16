@@ -2,14 +2,14 @@
 
 Loopagent is a controlled-autonomy quantitative research loop: public-market data ingestion, Qlib/RD-Agent-style factor research, vectorized research, hostile audit checks, a NautilusTrader execution verifier, risk guardrails, and a provider-agnostic autonomous mutation runner. It runs without Devin in GitHub Actions, locally, or in Docker.
 
-The full Session 3 hostile auditor is integrated. Its current `approved_strategies` array is empty because the upstream signal evidence fails the overfit/retention gates, so execution uses the verified fallback strategy until the auditor approves a real candidate.
+The vector-research loop, Qlib factor-mining loop, hostile skfolio auditor, and Nautilus execution verifier were built in concurrent sessions and are integrated here. The auditor artifact `03_auditor_skfolio/results/approved_strategies.json` currently has an empty `approved_strategies` array because the upstream signal evidence fails the overfit/retention gates, so execution uses the verified fallback strategy until the auditor approves a real candidate.
 
 ## Architecture
 
 | Module | Purpose |
 |---|---|
 | `01_data/` | Deterministic OHLCV generation/loading and schema validation. |
-| `01_autoresearch_vector/` | Bounded `EVOLVE-BLOCK` parameter candidate mutated by the autonomous runner. |
+| `01_autoresearch_vector/` | Frozen vectorbt/quantstats evaluator, data loader, low-degree structural mutation loop, and evidence-linked vector strategy candidate. |
 | `02_research/` | Vectorized no-lookahead reference backtest; weights are shifted one bar. |
 | `02_qlib_rd_loop/` | Public OHLCV ingestion into Qlib binary format, Alpha158/Ridge/LightGBM research, autonomous factor evolution, temporal purge governance, and the frozen production model specification. |
 | `03_auditor_skfolio/` | Hostile statistical auditor: leakage red-team, exact-trial DSR/CPCV-PBO gates, random-null benchmark, skfolio allocator stress loop, and approved-strategy verdict artifacts. |
@@ -22,9 +22,31 @@ The full Session 3 hostile auditor is integrated. Its current `approved_strategi
 The repository intentionally uses two Python generations because the pinned execution and Qlib stacks do not currently share a compatible interpreter:
 
 - Python 3.11/3.12: `02_qlib_rd_loop` (`pyqlib` wheels are published through cp312, not cp313).
-- Python 3.13+: `04_nautilus_exec` (`nautilus_trader==2.0.0rc11` requires Python >=3.13).
+- Python 3.13+: `01_autoresearch_vector`, `03_auditor_skfolio`, and `04_nautilus_exec` (`nautilus_trader==2.0.0rc11` requires Python >=3.13).
 
 `requirements.txt` uses Python-version environment markers, so `python -m pip install -r requirements.txt` installs the compatible subset for the interpreter in use. The Qlib workflow runs on Python 3.11 and executes `tests/test_rd_loop_standalone.py`; the orchestrator/execution workflow runs the full suite on Python 3.13, where the Qlib standalone tests do not require `pyqlib` imports.
+
+## Session topology
+
+1. `01_autoresearch_vector/` — upstream vector research and signal generation.
+2. `02_qlib_rd_loop/` — Qlib binary-data construction, machine-learning research iterations, factor evolution, and experiment logging.
+3. `03_auditor_skfolio/` — hostile statistical auditing, leakage red-teaming, overfit gates, and portfolio/tail-risk allocation.
+4. `04_nautilus_exec/` — event-driven execution verification and paper-only risk guardrails.
+
+The auditor is intentionally independent from upstream generation code. It discovers upstream artifacts when present and otherwise runs a deterministic public-ETF harness so validation is executable end to end.
+
+## Standalone autoresearch vector loop
+
+Use the Python 3.13 vector/auditor/execution environment. `01_autoresearch_vector` is headless and does not require Devin:
+
+```bash
+python -m pip install -r requirements.txt
+python -m 01_autoresearch_vector.run_loop --iterations 10 --llm-provider none
+```
+
+`--iterations` means additional trials. `--llm-provider` accepts `gemini`, `openai`, `anthropic`, `ollama`, or `none`; `none` is the fully programmatic OpenEvolve-style mutation mode and needs no model credential. Hosted providers only choose among audited low-degree structural templates. Optional model overrides are `LOOPAGENT_GEMINI_MODEL`, `LOOPAGENT_OPENAI_MODEL`, `LOOPAGENT_ANTHROPIC_MODEL`, `LOOPAGENT_OLLAMA_MODEL`, and `LOOPAGENT_OLLAMA_URL`.
+
+The vector locked holdout is never run during normal iteration. Passing `--finalize` is the explicit one-time round-finalization control and consumes that round's locked-holdout evaluation. Round 2 evidence is frozen; no round-v3 holdout evidence exists.
 
 ## Qlib R&D loop quick start
 

@@ -30,7 +30,7 @@ from orchestrator.loop_gates import (  # noqa: E402
 execution_verifier = import_module("04_nautilus_exec.execution_verifier")
 strategy_adapter = import_module("04_nautilus_exec.strategy_adapter")
 
-TARGET_REL = Path("01_autoresearch_vector/strategy_candidate.py")
+TARGET_REL = Path("04_nautilus_exec/strategy_candidate.py")
 START_MARKER = "# EVOLVE-BLOCK:START"
 END_MARKER = "# EVOLVE-BLOCK:END"
 EVIDENCE_BRANCH = "auto-loop/evidence"

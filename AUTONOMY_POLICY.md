@@ -19,7 +19,7 @@ Agents may stop only for missing external access after safe progress has been pu
 - Keep `PAPER_ONLY = True`; live order routing is forbidden.
 - Do not commit or expose credentials.
 - Do not weaken or bypass leakage, risk, audit, or CI gates.
-- Autonomous strategy mutations are limited to approved `EVOLVE-BLOCK` numeric constants; this boundary does not prevent agents from fixing defects in research infrastructure.
+- Mutate only the approved mutation surface for each loop: numeric constants in `04_nautilus_exec/strategy_candidate.py` for the execution runner, or audited low-degree structural templates inside the vector candidate's hyphenated `EVOLVE-BLOCK` for `01_autoresearch_vector`. Wider strategy-code mutation requires explicit human approval; this boundary does not prevent agents from fixing defects in research infrastructure.
 - Do not merge unless the repository's guarded auto-merge workflow is explicitly enabled and performs it.
 - Missing LLM credentials are not a blocker: use the deterministic zero-cost `rule_based` fallback.
 - Resolve review findings autonomously when valid; reject only with concrete evidence.

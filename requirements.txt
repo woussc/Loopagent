@@ -1,5 +1,5 @@
 # Shared test/runtime tooling
-pytest>=8
+pytest>=8,<10
 pydantic>=2.14,<3
 yfinance>=0.2.40
 tabulate>=0.9
@@ -16,11 +16,13 @@ lightgbm==4.5.0; python_version < "3.13"
 cvxpy>=1.9; python_version < "3.13"
 msvc-runtime>=14.40; platform_system == "Windows" and python_version < "3.13"
 
-# Auditor + Nautilus execution environment (nautilus_trader 2.0 RC requires Python 3.13+)
+# Vector research, hostile auditor, and Nautilus execution environment (Python 3.13+)
 numpy>=2.5,<3; python_version >= "3.13"
 pandas>=3.1,<4; python_version >= "3.13"
 scipy>=1.11; python_version >= "3.13"
 scikit-learn>=1.4; python_version >= "3.13"
 skfolio>=1.17,<2; python_version >= "3.13"
 pyarrow>=26,<27; python_version >= "3.13"
+vectorbt>=0.28; python_version >= "3.13"
+quantstats>=0.0.64; python_version >= "3.13"
 nautilus_trader==2.0.0rc11; python_version >= "3.13"
