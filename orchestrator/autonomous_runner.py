@@ -366,6 +366,11 @@ def git_ref_exists(root: Path, ref: str) -> bool:
     return proc.returncode == 0
 
 
+def remote_evidence_tip(root: Path) -> str | None:
+    tip = git_output(root, "rev-parse", f"origin/{EVIDENCE_BRANCH}")
+    return tip.strip() if tip else None
+
+
 def evidence_refs(root: Path) -> list[str]:
     git(root, "fetch", "origin", f"+{EVIDENCE_BRANCH}:refs/remotes/origin/{EVIDENCE_BRANCH}", check=False)
     refs = []
@@ -472,6 +477,38 @@ def restore_evidence_audit_files(root: Path, refs: list[str]) -> int:
             target.write_bytes(content)
             restored += 1
     return restored
+
+
+def push_evidence_branch(root: Path, initial_tip: str | None, result: dict[str, Any]) -> None:
+    def push_with_tip(tip: str | None) -> None:
+        if tip:
+            lease = f"--force-with-lease=refs/heads/{EVIDENCE_BRANCH}:{tip}"
+            git(root, "push", lease, "origin", f"HEAD:refs/heads/{EVIDENCE_BRANCH}")
+        else:
+            git(root, "push", "origin", f"HEAD:refs/heads/{EVIDENCE_BRANCH}")
+
+    try:
+        push_with_tip(initial_tip)
+        return
+    except RuntimeError:
+        pass
+
+    refs = evidence_refs(root)
+    latest = evidence_state(root, refs)
+    appended = append_missing_evidence_rows(root, latest)
+    restored = restore_evidence_audit_files(root, refs)
+    if appended or restored:
+        add_args = ["add", "EXPERIMENTS.jsonl"]
+        if (root / "04_nautilus_exec/artifacts/risk_audits").exists():
+            add_args.append("04_nautilus_exec/artifacts/risk_audits")
+        git(root, *add_args)
+        git(root, "commit", "-m", "Consolidate concurrent auto-loop evidence")
+        result["concurrent_evidence_rows"] = appended
+        result["concurrent_evidence_audits"] = restored
+        result["evidence_commit"] = git(root, "rev-parse", "HEAD").stdout.strip()
+        result["commit"] = result["evidence_commit"]
+    git(root, "branch", "-f", EVIDENCE_BRANCH, "HEAD")
+    push_with_tip(remote_evidence_tip(root))
 
 
 def restore_git_branch(root: Path, branch: str, commit: str) -> None:
@@ -595,6 +632,7 @@ def run_once(
         raise ValueError(f"LLM_PROVIDER must be one of {sorted(PROVIDERS)}")
     metrics = load_metrics(root)
     refs = evidence_refs(root)
+    evidence_lease_tip = remote_evidence_tip(root)
     evidence = evidence_state(root, refs)
     gate_status = hard_stop_status(metrics, int(evidence["n_trials"]))
     if gate_status["stop_spawning"]:
@@ -711,7 +749,7 @@ def run_once(
         result["evidence_committed"] = True
         git(root, "branch", "-f", EVIDENCE_BRANCH, "HEAD")
         if push:
-            git(root, "push", f"--force-with-lease=refs/heads/{EVIDENCE_BRANCH}", "origin", f"HEAD:refs/heads/{EVIDENCE_BRANCH}")
+            push_evidence_branch(root, evidence_lease_tip, result)
 
         if improved:
             for rel, content in candidate_contents.items():
