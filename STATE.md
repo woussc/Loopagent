@@ -3,8 +3,8 @@
 ## Current best metrics
 
 - No surviving strategy yet.
-- Trials completed in vector loop: 44
-- Last commit hash: `8e0e11d`
+- Trials completed in vector loop: 45
+- Last commit hash: `d55be85`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -13,7 +13,7 @@
 - mutation provider exception: RuntimeError: mutation provider HTTP 404: {
   "error": {
     "code": 404,
-    "me (3x)
+    "me (4x)
 - validation Sharpe 1.440 did not improve incumbent 1.640 (1x)
 - validation Sharpe 1.508 did not improve incumbent 1.616 (1x)
 - validation Sharpe 1.523 did not improve incumbent 1.584 (1x)
@@ -25,12 +25,15 @@
 1. explore structural template: cross-asset trend with IEF/cash canary filter
 2. explore structural template: low-turnover monthly inverse-volatility parity
 3. explore structural template: vol-targeted defensive parity
-4. explore structural template: cross-asset trend with IEF/cash canary filter
-5. explore structural template: vol-targeted defensive parity
+4. explore structural template: vol-targeted defensive parity
+5. explore structural template: low-turnover monthly inverse-volatility parity
 
 ## Self-review checkpoint
 
-No checkpoint reached yet.
+Checkpoint after 45 trials: 12 kept; dominant failures: harness empty-reason bug false rejection (corrected at trial 16) (15x); mutation provider exception: RuntimeError: mutation provider HTTP 404: {
+  "error": {
+    "code": 404,
+    "me (4x); validation Sharpe 1.440 did not improve incumbent 1.640 (1x); validation Sharpe 1.508 did not improve incumbent 1.616 (1x); validation Sharpe 1.523 did not improve incumbent 1.584 (1x).
 
 ## Locked holdout control
 
