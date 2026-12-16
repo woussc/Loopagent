@@ -91,12 +91,13 @@ def simulate_window(
 
     # NaN means "no order this bar" for sparse low-turnover candidates;
     # finite values are target percent weights.  vectorbt ignores NaN orders.
-    sig = signals.reindex(close.index)
-    validate_signals(signals.loc[close.index[0]:close.index[-1]], close.loc[close.index[0]:close.index[-1]])
-
-    # EOD decision at t is executable no earlier than the next bar's open.
-    target = sig.shift(EXECUTION_LAG_BARS)
-    target.iloc[0] = 0.0
+    # Shift before slicing so a signal on the last pre-window session can still
+    # fill at the first in-window open instead of silently disappearing.
+    full_close = data["close"]
+    sig_full = signals.reindex(full_close.index)
+    validate_signals(sig_full.loc[close.index[0]:close.index[-1]], close.loc[close.index[0]:close.index[-1]])
+    target = sig_full.shift(EXECUTION_LAG_BARS).reindex(close.index)
+    valuation = full_close.shift(1).reindex(close.index)
 
     pf = vbt.Portfolio.from_orders(
         close,
@@ -106,9 +107,10 @@ def simulate_window(
         group_by=True,
         cash_sharing=True,
         call_seq="auto",
-        # Convert percent targets using the previous close/latest prior valuation,
-        # never same-session ETF opens that are unavailable when crypto orders fill.
-        val_price=-np.inf,
+        # Convert percent targets using the prior session close, including the
+        # close immediately before a validation/holdout boundary.  Never use
+        # same-session ETF opens that are unavailable when crypto orders fill.
+        val_price=valuation,
         fees=_cost_frame(close.index, close.columns),
         freq="D",
         init_cash=100000.0,
