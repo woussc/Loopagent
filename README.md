@@ -106,6 +106,8 @@ Spawned-session prompts prepend `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, 
 
 ### 3. Optionally create the native recurring Devin Automation
 
+The GitHub weekly trigger above is the canonical hands-free path because it re-evaluates the hard-stop gates before every spawn. The static native Devin Automation cannot re-evaluate repo state by itself; do not use it as the primary loop unless a repo-readable preflight credential is configured for that automation.
+
 The repository includes a ready-to-enable v3 Automation payload at `orchestrator/devin_automation_config.json` using `schedule:recurring` with RRULE `FREQ=WEEKLY;BYDAY=MO;BYHOUR=13;BYMINUTE=0` and action type `start_session`.
 
 PowerShell:
