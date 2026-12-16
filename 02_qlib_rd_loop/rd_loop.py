@@ -1897,6 +1897,7 @@ def final_ml_pipeline(
         },
         "degradation_assessment": degradation,
     }
+    final["timestamp"] = utc_now()
     append_experiment(final)
     HOLDOUT_LOCK.write_text(
         json.dumps({"executed_at": utc_now(), "event": "locked_holdout_evaluation", "holdout": [HOLDOUT_START, HOLDOUT_END]}, indent=2),
