@@ -516,6 +516,20 @@ def strict_preholdout_fit_cutoff() -> pd.Timestamp:
     return pd.Timestamp(strict_validation_end()) + pd.Timedelta(days=1)
 
 
+def purged_training_cutoff(index: pd.MultiIndex, prediction_cutoff: pd.Timestamp) -> pd.Timestamp:
+    """First decision date whose forward label can touch `prediction_cutoff`.
+
+    A two-session label for the last one or two rows before a prediction cutoff
+    still requires prices after that cutoff.  Walk-forward fitting must therefore
+    embargo those rows in addition to using only earlier decision dates.
+    """
+    dates = pd.Index(index.get_level_values("datetime")).unique().sort_values()
+    prior = dates[dates < pd.Timestamp(prediction_cutoff)]
+    if len(prior) <= LABEL_FORWARD_SESSIONS:
+        raise ValueError(f"not enough trading sessions before {prediction_cutoff} to purge forward labels")
+    return pd.Timestamp(prior[-LABEL_FORWARD_SESSIONS])
+
+
 def prepare_model_data(alpha: pd.DataFrame, feature_cols: list[str], extra: pd.DataFrame | None = None) -> dict:
     labels = fetch_forward_labels()
     data = alpha.copy()
@@ -630,6 +644,8 @@ def fit_expanding_window_models(
 ) -> tuple[dict, dict]:
     """Fit Ridge/LightGBM on label-valid data strictly before cutoff."""
     dates = index.get_level_values("datetime")
+    requested_cutoff = pd.Timestamp(cutoff)
+    cutoff = purged_training_cutoff(index, requested_cutoff)
     eligible = np.ones(len(dates), dtype=bool) if label_valid is None else np.asarray(label_valid, dtype=bool)
     hist_pos = np.where((dates >= pd.Timestamp(TRAIN_START)) & (dates < cutoff) & eligible)[0]
     if len(hist_pos) < 1000:
@@ -657,6 +673,9 @@ def fit_expanding_window_models(
         "ridge_train_rows": int(len(hist_pos)),
         "early_stop_rows": int(len(tail_pos)),
         "history_end": str(cutoff - pd.Timedelta(days=1))[:10],
+        "requested_prediction_cutoff": str(requested_cutoff.date()),
+        "purged_fit_cutoff": str(cutoff.date()),
+        "label_purge_sessions": LABEL_FORWARD_SESSIONS,
         "tail_start": str(tail_start)[:10],
         "lightgbm_best_iteration": int(getattr(models["lightgbm"], "best_iteration_", 0) or 0),
     }
@@ -913,6 +932,7 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
         "",
         "- Factor expressions are statically rejected if they contain negative `Ref` lags or forward-fill tokens.",
         "- Validation decision rows are purged by the full two-session forward-label horizon before locked holdout, and final pre-holdout fitting uses the same purge cutoff.",
+        "- Annual walk-forward validation refits embargo the two decision rows whose forward labels would cross each prediction-year cutoff.",
         "- Terminal rows with current features but unavailable future labels are retained for inference while excluded from fitting and label-based metrics.",
         "- Rolling factors use a pre-validation burn-in window; rows with non-finite values are dropped, never forward-filled.",
         "- Redundancy is controlled with Spearman correlation against previously accepted factors.",
@@ -1159,6 +1179,7 @@ def run_validation_remediation_iterations(parts: dict, importance: pd.DataFrame)
             "hypothesis": spec["hypothesis"],
             "uses_holdout_features_or_labels": False,
             "alters_corrected_holdout_evaluation": False,
+            "walkforward_label_purge_applied": True,
             "feature_count": len(cols),
             "features": cols,
             "model_config": cfg,
@@ -1318,7 +1339,7 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
     holdout_index = parts["index"][ho]
     final_fit_cutoff = strict_preholdout_fit_cutoff()
     models, final_fit_meta = fit_expanding_window_models(
-        Xp, y_z, parts["index"], final_fit_cutoff, label_valid=parts["label_valid"]
+        Xp, y_z, parts["index"], pd.Timestamp(HOLDOUT_START), label_valid=parts["label_valid"]
     )
     holdout_fold = ensemble_predictions(models, Xp.iloc[holdout_positions])
     holdout_pred_df = pd.DataFrame(holdout_fold.to_numpy(), index=holdout_positions, columns=holdout_fold.columns)
