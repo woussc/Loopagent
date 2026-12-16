@@ -2,7 +2,7 @@
 
 Loopagent is a controlled-autonomy quantitative research loop: deterministic market data, vectorized research, hostile audit checks, a NautilusTrader execution verifier, risk guardrails, and a provider-agnostic autonomous mutation runner. It runs without Devin in GitHub Actions, locally, or in Docker.
 
-> Repository integration note: the vector-research loop and Nautilus execution verifier were built in concurrent sessions and are now integrated. The auditor artifact `03_auditor_skfolio/results/approved_strategies.json` has an empty `approved_strategies` array, so the execution adapter uses its verified fallback strategy.
+> Repository integration note: the vector-research loop, hostile skfolio auditor, and Nautilus execution verifier were built in concurrent sessions and are now integrated. The auditor artifact `03_auditor_skfolio/results/approved_strategies.json` currently has an empty `approved_strategies` array, so the execution adapter uses its verified fallback strategy.
 
 ## Architecture
 
@@ -11,7 +11,7 @@ Loopagent is a controlled-autonomy quantitative research loop: deterministic mar
 | `01_data/` | Deterministic OHLCV generation/loading and schema validation. |
 | `01_autoresearch_vector/` | Frozen vectorbt/quantstats evaluator, data loader, low-degree structural mutation loop, and evidence-linked vector strategy candidate. |
 | `02_research/` | Vectorized no-lookahead reference backtest; weights are shifted one bar. |
-| `03_auditor_skfolio/` | Approved-strategy scaffold, target checks, leakage audit, and lightweight PBO proxy. |
+| `03_auditor_skfolio/` | Hostile statistical auditor: leakage red-team, exact-trial DSR/CPCV-PBO gates, random-null benchmark, skfolio allocator stress loop, and approved-strategy verdict artifacts. |
 | `04_nautilus_exec/` | NautilusTrader v2 event-driven catalog, strategy adapter, friction stress verifier, and controlled-autonomy risk guardrails. |
 | `.github/workflows/loop_watchdog.yml` | Push/PR verification plus weekly/manual autonomous loop on `ubuntu-latest`; no `DEVIN_API_KEY` is required. |
 | `orchestrator/` | Provider-agnostic autonomous runner, experiment ledger verification, artifact cleanup, health summary, hard-stop gates, and optional legacy Devin script. |
@@ -62,6 +62,15 @@ Generated with deterministic seed `734`, 120 daily bars, paper-only execution, a
 | 2 ticks + 2x fees + 1-bar delayed fill | 0.06 | 2.139 | 0.044 | 5.03x | 48 |
 
 The vectorized reference Sharpe is `2.183` after matching the next-close entry timing; the latest multiple-testing-adjusted DSR proxy is `0.933` with PBO proxy `0.0`, so the strict `DSR >= 0.95` success gate is not yet met. The verifier iterates dead-bands `0.00`, `0.03`, and `0.06`, selects the lowest Sharpe decay per stress case, and appends every trial to `EXPERIMENTS.jsonl`. Full details are in `04_nautilus_exec/REPORT.md` and `04_nautilus_exec/execution_stress_report.json`.
+
+## Hostile auditor quick start
+
+```bash
+python -m pytest 03_auditor_skfolio/tests -q
+python 03_auditor_skfolio/loop_runner.py --audit-only
+```
+
+The gatekeeper is fail-closed by default: it exits non-zero when a hard gate rejects the audited strategy, after writing all evidence artifacts. Use `--audit-only` when generating diagnostics without enforcing the gate.
 
 ## 5-step Devin-free activation guide
 
@@ -117,7 +126,7 @@ Supported providers are `gemini`, `openai`, `anthropic`, `openrouter`, `ollama`,
 
 ### 3. Configure GitHub for cloud automation
 
-Merge this branch's workflow to `main` because scheduled GitHub Actions run from the default branch. Then open **Settings → Secrets and variables → Actions** and add either or both of:
+Merge this branch's workflow to `main` because scheduled GitHub Actions run from the default branch. Then open **Settings â†’ Secrets and variables â†’ Actions** and add either or both of:
 
 - Secret `GEMINI_API_KEY`
 - Secret `OPENAI_API_KEY`
@@ -128,7 +137,7 @@ Optionally add variable `LLM_PROVIDER` (`gemini`, `openai`, `anthropic`, `openro
 
 ### 4. Run or schedule the loop
 
-Manual cloud run: **Actions → loop-watchdog → Run workflow**, optionally selecting a provider. Weekly cloud run: automatic every Monday at 13:00 UTC. The GitHub job runs `orchestrator/autonomous_runner.py` directly on `ubuntu-latest` and uses only `GITHUB_TOKEN` to push winning `auto-loop/run-<timestamp>` branches and open PRs.
+Manual cloud run: **Actions â†’ loop-watchdog â†’ Run workflow**, optionally selecting a provider. Weekly cloud run: automatic every Monday at 13:00 UTC. The GitHub job runs `orchestrator/autonomous_runner.py` directly on `ubuntu-latest` and uses only `GITHUB_TOKEN` to push winning `auto-loop/run-<timestamp>` branches and open PRs.
 
 Local commands:
 
