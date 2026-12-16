@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     start_count = len(research_loop.trial_rows(rows))
     target_count = start_count + args.iterations
 
-    if args.iterations == 0:
+    if args.iterations == 0 and not args.finalize:
         print(
             json.dumps(
                 {
