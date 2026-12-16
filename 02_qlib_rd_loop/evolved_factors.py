@@ -7,6 +7,7 @@ entry is a formal Qlib expression using only contemporaneous or lagged OHLCV.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import asdict, dataclass
 from typing import Iterable
 
@@ -453,3 +454,105 @@ def validate_unique_names(specs: Iterable[FactorSpec]) -> None:
     names = [s.name for s in specs]
     if len(names) != len(set(names)):
         raise ValueError("duplicate factor names in catalog")
+
+
+def deterministic_mutation_catalog(count: int = 50) -> list[FactorSpec]:
+    """Generate a deterministic, unbounded catalog of programmatic factor mutations.
+
+    This is the zero-cost ``--llm-provider none`` proposal path.  It uses fixed
+    OHLCV base hypotheses and deterministic mutation operators (smoothing,
+    instability, volatility scaling, and volume interaction), ordered by a
+    stable nested loop rather than randomness or wall-clock state.
+    """
+    if count <= 0:
+        return []
+
+    # Six base families and seven transforms yield 42 candidates per window.
+    # Extend the horizon grid geometrically when a caller requests more rounds;
+    # because new windows are appended, lower-round chunks remain stable.
+    windows = [5, 10, 20, 40, 60, 120]
+    required_windows = max(len(windows), (count + 41) // 42)
+    while len(windows) < required_windows:
+        windows.append(windows[-1] * 2)
+
+    bases = []
+    for window in windows:
+        bases.extend(
+            [
+                ("momentum", window, f"($close/Ref($close,{window}))-1", "momentum"),
+                ("reversal", window, f"(Ref($close,{window})/$close)-1", "reversal"),
+                ("realized_vol", window, f"Std(({RET}),{window})", "volatility"),
+                ("range_pct", window, f"Mean(($high-$low)/$close,{window})", "volatility"),
+                ("volume_price_corr", window, f"Corr($close,$volume,{window})", "volume_price"),
+                ("close_location", window, f"Mean(((($close-$low)-($high-$close))/($high-$low+1e-12)),{window})", "intraday_overnight"),
+            ]
+        )
+
+    transforms = [
+        ("raw", lambda expr, window: expr, "raw base signal"),
+        ("smooth5", lambda expr, window: f"Mean({expr},5)", "five-session smoothed mutation"),
+        ("smooth10", lambda expr, window: f"Mean({expr},10)", "ten-session smoothed mutation"),
+        ("instab10", lambda expr, window: f"Std({expr},10)", "ten-session instability mutation"),
+        ("instab20", lambda expr, window: f"Std({expr},20)", "twenty-session instability mutation"),
+        (
+            "voladj20",
+            lambda expr, window: f"({expr})/(Std(({RET}),20)+1e-12)",
+            "mutation scaled by twenty-session realized volatility",
+        ),
+        (
+            "volinteract",
+            lambda expr, window: f"({expr})*(Mean($volume,5)/(Mean($volume,60)+1e-12))",
+            "mutation interacted with abnormal five-versus-sixty-session volume",
+        ),
+    ]
+
+    specs: list[FactorSpec] = []
+    seen: set[str] = set()
+    for base_name, window, base_expr, family in bases:
+        for transform_name, transform, description in transforms:
+            expr = transform(base_expr, window)
+            token = hashlib.sha1(expr.encode("utf-8")).hexdigest()[:8]
+            name = f"det_{base_name}{window}_{transform_name}_{token}"
+            if name in seen:
+                continue
+            seen.add(name)
+            specs.append(
+                FactorSpec(
+                    name=name,
+                    expression=expr,
+                    hypothesis=(
+                        f"Deterministic {description} of a {base_name} hypothesis at window {window}; "
+                        "the mutation explores smoothness, instability, volatility scaling, or volume interaction "
+                        "without model-generated discretionary choices."
+                    ),
+                    family=family,
+                    source="programmatic deterministic expression mutation; zero-cost no-LLM generator",
+                    round_hint=0,
+                )
+            )
+            if len(specs) == count:
+                return specs
+    raise ValueError(f"deterministic mutation space exhausted before {count} factors")
+
+
+def deterministic_factor_round(round_idx: int, factors_per_round: int = 10) -> list[FactorSpec]:
+    """Return one deterministic chunk of the mutation catalog for a round."""
+    if round_idx < 1:
+        raise ValueError("round_idx is one-based")
+    if factors_per_round < 1:
+        raise ValueError("factors_per_round must be positive")
+    catalog = deterministic_mutation_catalog(round_idx * factors_per_round)
+    start = (round_idx - 1) * factors_per_round
+    chunk = []
+    for spec in catalog[start : round_idx * factors_per_round]:
+        chunk.append(
+            FactorSpec(
+                name=spec.name,
+                expression=spec.expression,
+                hypothesis=spec.hypothesis,
+                family=spec.family,
+                source=spec.source,
+                round_hint=round_idx,
+            )
+        )
+    return chunk

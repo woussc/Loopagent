@@ -33,10 +33,22 @@ import numpy as np
 import pandas as pd
 
 try:
-    from evolved_factors import FactorSpec, catalog_by_round, factor_catalog, validate_unique_names
+    from evolved_factors import (
+        FactorSpec,
+        catalog_by_round,
+        deterministic_factor_round,
+        factor_catalog,
+        validate_unique_names,
+    )
 except ImportError:  # direct execution from repository root
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from evolved_factors import FactorSpec, catalog_by_round, factor_catalog, validate_unique_names
+    from evolved_factors import (
+        FactorSpec,
+        catalog_by_round,
+        deterministic_factor_round,
+        factor_catalog,
+        validate_unique_names,
+    )
 
 TRAIN_START = "2015-01-01"
 TRAIN_END = "2021-12-31"
@@ -70,6 +82,21 @@ REPORT_PATH = LOOP_DIR / "REPORT.md"
 LEADERBOARD_PATH = RESULTS_DIR / "factors_leaderboard.json"
 SIGNALS_PATH = RESULTS_DIR / "ml_signals_v2.parquet"
 HOLDOUT_LOCK = RESULTS_DIR / "HOLDOUT_LOCK"
+PRODUCTION_SPEC_PATH = RESULTS_DIR / "production_model_spec.json"
+LLM_PROVIDERS = ("gemini", "openai", "anthropic", "ollama", "none")
+DEFAULT_MODEL_CONFIG = {
+    "ridge_alpha": 10.0,
+    "n_estimators": 600,
+    "learning_rate": 0.04,
+    "num_leaves": 64,
+    "max_depth": -1,
+    "subsample": 0.85,
+    "colsample_bytree": 0.75,
+    "reg_lambda": 8.0,
+    "min_child_samples": 80,
+    "lightgbm_weight": 0.65,
+    "early_stopping_rounds": 80,
+}
 
 
 def utc_now() -> str:
@@ -112,6 +139,21 @@ def read_experiments() -> list[dict]:
             except json.JSONDecodeError:
                 pass
     return rows
+
+
+def resolve_repo_path(path: str | Path) -> Path:
+    """Resolve CLI paths portably: relative paths are repository-relative."""
+    p = Path(path).expanduser()
+    return p if p.is_absolute() else ROOT / p
+
+
+def portable_path(path: str | Path) -> str:
+    """Render paths in artifacts without machine-specific absolute prefixes."""
+    p = Path(path)
+    try:
+        return p.resolve().relative_to(ROOT.resolve()).as_posix()
+    except Exception:
+        return p.as_posix()
 
 
 def init_qlib(qlib_dir: Path):
@@ -295,13 +337,133 @@ def evaluate_candidate_worker(payload: dict) -> dict:
     return as_jsonable(result)
 
 
-class ResearcherAgent:
-    """Information-seeking proposal agent backed by public literature metadata.
+def _post_json(url: str, payload: dict, headers: dict[str, str] | None = None, timeout: int = 45) -> dict:
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", **(headers or {})},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
 
-    The catalog supplies precise implementations; arXiv metadata retrieval is an
-    explicit information-seeking step whose results are recorded in each round's
-    experiment event.  Network failure is non-fatal because the curated public
-    literature citations remain available locally.
+
+def _llm_prompt(round_idx: int, count: int, prior_trials: list[dict]) -> str:
+    family_feedback = ResearcherAgent.family_feedback(prior_trials) if prior_trials else {}
+    return (
+        "Propose exactly "
+        f"{count} novel cross-sectional equity/ETF factors for autonomous round {round_idx}. "
+        "Return only a JSON array; no markdown or prose. Each object must have keys "
+        "name, expression, hypothesis, family, source. Qlib expressions may use only current or positive-lagged "
+        "$open, $high, $low, $close, $volume, $vwap and operators such as Ref(x,positive_lag), Mean, Std, Sum, "
+        "Max, Min, Corr, Slope, Rsquare, Abs, Log, Sign, Greater. Never use negative Ref lags, fillna, or future data. "
+        "Names must be snake_case and unique. Prefer hypotheses distinct from recently weak families. "
+        f"Measured absolute ICIR by family from prior trials: {json.dumps(family_feedback, sort_keys=True)}."
+    )
+
+
+def _extract_json_array(text: str) -> list[dict]:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    start, end = cleaned.find("["), cleaned.rfind("]")
+    if start < 0 or end <= start:
+        raise ValueError("LLM response did not contain a JSON array")
+    parsed = json.loads(cleaned[start : end + 1])
+    if not isinstance(parsed, list):
+        raise ValueError("LLM response JSON was not an array")
+    return parsed
+
+
+def _provider_completion(provider: str, prompt: str) -> str:
+    if provider == "openai":
+        key = os.environ.get("OPENAI_API_KEY")
+        if not key:
+            raise RuntimeError("OPENAI_API_KEY is not set")
+        model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+        data = _post_json(
+            os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/") + "/chat/completions",
+            {"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.2},
+            {"Authorization": f"Bearer {key}"},
+        )
+        return data["choices"][0]["message"]["content"]
+    if provider == "anthropic":
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        if not key:
+            raise RuntimeError("ANTHROPIC_API_KEY is not set")
+        model = os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest")
+        data = _post_json(
+            "https://api.anthropic.com/v1/messages",
+            {"model": model, "max_tokens": 4096, "temperature": 0.2, "messages": [{"role": "user", "content": prompt}]},
+            {"x-api-key": key, "anthropic-version": "2023-06-01"},
+        )
+        return "".join(block.get("text", "") for block in data.get("content", []))
+    if provider == "gemini":
+        key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        if not key:
+            raise RuntimeError("GEMINI_API_KEY or GOOGLE_API_KEY is not set")
+        model = os.environ.get("GEMINI_MODEL", "gemini-1.5-flash")
+        data = _post_json(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2}},
+            {"x-goog-api-key": key},
+        )
+        parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        return "".join(part.get("text", "") for part in parts)
+    if provider == "ollama":
+        host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+        model = os.environ.get("OLLAMA_MODEL", "llama3.1:8b")
+        data = _post_json(
+            host + "/api/generate",
+            {"model": model, "prompt": prompt, "stream": False, "format": "json", "options": {"temperature": 0.2}},
+            timeout=120,
+        )
+        return data.get("response", "")
+    raise ValueError(f"unsupported LLM provider: {provider}")
+
+
+def llm_factor_proposals(provider: str, round_idx: int, prior_trials: list[dict], count: int = 10) -> list[FactorSpec]:
+    text = _provider_completion(provider, _llm_prompt(round_idx, count, prior_trials))
+    rows = _extract_json_array(text)
+    if len(rows) != count:
+        raise ValueError(f"LLM returned {len(rows)} proposals, expected {count}")
+    specs: list[FactorSpec] = []
+    names: set[str] = set()
+    for idx, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise ValueError("LLM proposal row is not an object")
+        name = re.sub(r"[^a-z0-9_]+", "_", str(row.get("name", "")).lower()).strip("_")
+        expression = str(row.get("expression", "")).strip()
+        hypothesis = str(row.get("hypothesis", "")).strip()
+        family = str(row.get("family", "llm_generated")).strip() or "llm_generated"
+        if not name or not expression or not hypothesis:
+            raise ValueError("LLM proposal missing name, expression, or hypothesis")
+        if leakage_scan(expression):
+            raise ValueError(f"LLM proposal {name} failed static leakage scan")
+        if name in names:
+            name = f"{name}_r{round_idx}_{idx}"
+        names.add(name)
+        specs.append(
+            FactorSpec(
+                name=name,
+                expression=expression,
+                hypothesis=hypothesis,
+                family=family,
+                source=str(row.get("source") or f"{provider} API proposal"),
+                round_hint=round_idx,
+            )
+        )
+    validate_unique_names(specs)
+    return specs
+
+
+class ResearcherAgent:
+    """Information-seeking proposal agent backed by literature, LLMs, or deterministic mutation.
+
+    Provider ``none`` is fully offline and uses deterministic programmatic
+    expression mutations.  Hosted or local LLM providers are optional; provider
+    failures fall back to the deterministic generator with explicit provenance.
     """
 
     QUERIES = [
@@ -311,10 +473,11 @@ class ResearcherAgent:
         "overnight intraday returns stock market",
     ]
 
-    def __init__(self, results_dir: Path):
+    def __init__(self, results_dir: Path, llm_provider: str = "none"):
         self.results_dir = results_dir
         self.notes_path = results_dir / "research_notes.json"
         self.rounds = catalog_by_round()
+        self.llm_provider = llm_provider
 
     def seek_publications(self) -> list[dict]:
         if self.notes_path.exists():
@@ -365,16 +528,32 @@ class ResearcherAgent:
         return {family: float(np.mean(vals)) for family, vals in scores.items()}
 
     def propose(self, round_idx: int, prior_trials: list[dict]) -> tuple[list[FactorSpec], dict]:
-        proposals = list(self.rounds[round_idx])
         feedback = self.family_feedback(prior_trials)
-        publications = self.seek_publications() if round_idx in {1, 3, 5} else []
+        fallback_reason = None
+        if self.llm_provider == "none":
+            proposals = deterministic_factor_round(round_idx)
+            proposal_source = "deterministic_programmatic_mutations"
+        else:
+            try:
+                proposals = llm_factor_proposals(self.llm_provider, round_idx, prior_trials)
+                proposal_source = f"{self.llm_provider}_api"
+            except Exception as exc:
+                # Headless CI must remain executable even when a hosted/local LLM
+                # is unavailable.  The fallback is explicit in the round rationale
+                # rather than silently changing the experiment provenance.
+                fallback_reason = str(exc)
+                proposals = deterministic_factor_round(round_idx)
+                proposal_source = "deterministic_programmatic_mutations_fallback"
+        validate_unique_names(proposals)
         rationale = {
             "round": round_idx,
+            "llm_provider_requested": self.llm_provider,
+            "proposal_source": proposal_source,
+            "fallback_reason": fallback_reason,
             "family_feedback": feedback,
-            "publication_queries": publications,
             "proposal_policy": (
-                "Round templates preserve forced exploration across families; family feedback is logged "
-                "and used by later model combination rather than censoring exploration prematurely."
+                "Provider 'none' uses deterministic programmatic expression mutations at zero LLM cost; "
+                "API provider failures fall back to the same deterministic generator and are logged."
             ),
         }
         return proposals, rationale
@@ -575,11 +754,15 @@ def prediction_frame(index: pd.MultiIndex, values: np.ndarray, name: str) -> pd.
     return pd.Series(values, index=index, name=name)
 
 
+def merged_model_config(model_config: dict | None = None) -> dict:
+    return {**DEFAULT_MODEL_CONFIG, **(model_config or {})}
+
+
 def fit_tabular_models(Xtr, ytr, Xv, yv, model_config: dict | None = None) -> dict:
     from sklearn.linear_model import Ridge
     import lightgbm as lgb
 
-    cfg = model_config or {}
+    cfg = merged_model_config(model_config)
     Xtr_arr = np.ascontiguousarray(np.asarray(Xtr), dtype=np.float32)
     ytr_arr = np.ascontiguousarray(np.asarray(ytr), dtype=np.float32)
     Xv_arr = np.ascontiguousarray(np.asarray(Xv), dtype=np.float32)
@@ -606,12 +789,12 @@ def fit_tabular_models(Xtr, ytr, Xv, yv, model_config: dict | None = None) -> di
         ytr_arr,
         eval_set=[(Xv_arr, yv_arr)],
         eval_metric="l2",
-        callbacks=[lgb.early_stopping(80, verbose=False), lgb.log_evaluation(0)],
+        callbacks=[lgb.early_stopping(int(cfg.get("early_stopping_rounds", 80)), verbose=False), lgb.log_evaluation(0)],
     )
     return {"ridge": ridge, "lightgbm": gbm}
 
 
-def ensemble_predictions(models: dict, X, lightgbm_weight: float = 0.65) -> pd.DataFrame:
+def ensemble_predictions(models: dict, X, lightgbm_weight: float = DEFAULT_MODEL_CONFIG["lightgbm_weight"]) -> pd.DataFrame:
     X_arr = np.ascontiguousarray(np.asarray(X), dtype=np.float32)
     pred = pd.DataFrame(index=np.arange(len(X_arr)))
     pred["ridge"] = models["ridge"].predict(X_arr)
@@ -658,7 +841,7 @@ def fit_expanding_window_models(
     tail_pos = hist_pos[hist_dates >= tail_start]
     if len(core_pos) == 0 or len(tail_pos) == 0:
         core_pos, tail_pos = hist_pos, hist_pos
-    cfg = model_config or {}
+    cfg = merged_model_config(model_config)
     models = fit_tabular_models(X.iloc[core_pos], y_z.iloc[core_pos], X.iloc[tail_pos], y_z.iloc[tail_pos], cfg)
     from sklearn.linear_model import Ridge
 
@@ -695,8 +878,8 @@ def rolling_validation_predictions(
     dates = index.get_level_values("datetime")
     out = pd.DataFrame(np.nan, index=valid_pos, columns=["ridge", "lightgbm", "ensemble"], dtype=np.float32)
     fit_log = []
-    cfg = model_config or {}
-    lgb_weight = float(cfg.get("lightgbm_weight", 0.65))
+    cfg = merged_model_config(model_config)
+    lgb_weight = float(cfg.get("lightgbm_weight", DEFAULT_MODEL_CONFIG["lightgbm_weight"]))
     for year in sorted(set(dates[valid_pos].year)):
         target_pos = valid_pos[dates[valid_pos].year == year]
         cutoff = pd.Timestamp(dates[target_pos].min())
@@ -765,7 +948,7 @@ def update_leaderboard(kept: list[dict], rounds: list[dict], extra: dict | None 
     return leaderboard
 
 
-def update_state(rounds: list[dict], kept: list[dict], final: dict | None = None) -> None:
+def update_state(rounds: list[dict], kept: list[dict], final: dict | None = None, expected_rounds: int = 5, factors_per_round: int = 10) -> None:
     lines = [
         "# Loopagent State",
         "",
@@ -792,8 +975,8 @@ def update_state(rounds: list[dict], kept: list[dict], final: dict | None = None
         "",
         "## Autonomous R&D progress",
         "",
-        f"- Completed rounds: {len(rounds)} / 5.",
-        f"- Trials completed: {sum(r.get('trials', 0) for r in rounds)} / 50.",
+        f"- Completed rounds: {len(rounds)} / {expected_rounds}.",
+        f"- Trials completed: {sum(r.get('trials', 0) for r in rounds)} / {expected_rounds * factors_per_round}.",
         f"- Kept factors: {len(kept)}.",
     ]
     if rounds:
@@ -941,12 +1124,18 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
     REPORT_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def git_checkpoint(message: str, enabled: bool = True) -> None:
+def git_checkpoint(message: str, enabled: bool = True, extra_paths: list[Path] | None = None) -> None:
     if not enabled:
         return
     def run(cmd):
         return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
-    run(["git", "add", "02_qlib_rd_loop", "STATE.md", "EXPERIMENTS.jsonl"])
+    add_paths = ["02_qlib_rd_loop", "STATE.md", "EXPERIMENTS.jsonl"]
+    for path in extra_paths or []:
+        try:
+            add_paths.append(path.resolve().relative_to(ROOT.resolve()).as_posix())
+        except Exception:
+            pass
+    run(["git", "add", *add_paths])
     commit = run(["git", "commit", "-m", message])
     if commit.returncode == 0:
         push = run(["git", "push"])
@@ -956,9 +1145,15 @@ def git_checkpoint(message: str, enabled: bool = True) -> None:
         print(f"WARNING: git commit failed: {commit.stderr[-500:]}", flush=True)
 
 
-def run_factor_evolution(qlib_dir: Path, workers: int, auto_git: bool) -> tuple[list[dict], list[dict]]:
+def run_factor_evolution(
+    qlib_dir: Path,
+    workers: int,
+    auto_git: bool,
+    num_rounds: int = 5,
+    llm_provider: str = "none",
+) -> tuple[list[dict], list[dict]]:
     validate_unique_names(factor_catalog())
-    researcher = ResearcherAgent(RESULTS_DIR)
+    researcher = ResearcherAgent(RESULTS_DIR, llm_provider=llm_provider)
     SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -967,7 +1162,7 @@ def run_factor_evolution(qlib_dir: Path, workers: int, auto_git: bool) -> tuple[
     rounds: list[dict] = []
     researcher_policy = "parallel_process_workers"
 
-    for round_idx in range(1, 6):
+    for round_idx in range(1, num_rounds + 1):
         proposals, rationale = researcher.propose(round_idx, all_trials)
         payloads = [
             {
@@ -1040,7 +1235,7 @@ def run_factor_evolution(qlib_dir: Path, workers: int, auto_git: bool) -> tuple[
         rounds.append(round_summary)
         append_experiment({"event": "round_completed", **round_summary})
         update_leaderboard(kept, rounds)
-        update_state(rounds, kept)
+        update_state(rounds, kept, expected_rounds=num_rounds)
         write_report(None, rounds, kept)
         git_checkpoint(f"Round {round_idx}: autonomous factor evolution", auto_git)
         print(f"round {round_idx}: trials={len(audited)} kept={len(round_kept)} rejected={len(rejected)}", flush=True)
@@ -1080,6 +1275,141 @@ def permutation_prune(models: dict, Xv: pd.DataFrame, yv_raw: pd.Series, index_v
 
 def validation_signal_frame(index: pd.MultiIndex, positions: np.ndarray, preds: pd.DataFrame, column: str = "ensemble") -> pd.Series:
     return prediction_frame(index[positions], preds.loc[positions, column].to_numpy(), column)
+
+
+def sha256_file(path: Path) -> str | None:
+    if not path.exists():
+        return None
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def latest_locked_holdout_event() -> dict:
+    events = [
+        e
+        for e in read_experiments()
+        if e.get("event") == "locked_holdout_evaluation" and e.get("methodology_version") == METHODOLOGY_VERSION
+    ]
+    if not events:
+        raise FileNotFoundError("no corrected locked-holdout evaluation is available in EXPERIMENTS.jsonl")
+    return events[-1]
+
+
+def export_production_model_spec(
+    final: dict | None = None,
+    output_path: Path = PRODUCTION_SPEC_PATH,
+    signals_path: Path = SIGNALS_PATH,
+) -> dict:
+    """Export the frozen model contract consumed by downstream auditor/execution sessions."""
+    final = final or latest_locked_holdout_event()
+    pruned_features = list(final.get("pruned_features") or [])
+    if len(pruned_features) != int(final.get("pruned_feature_count") or -1):
+        raise ValueError("locked-holdout event does not contain a consistent pruned feature list")
+    leaderboard_model = {}
+    if LEADERBOARD_PATH.exists():
+        try:
+            leaderboard_model = (json.loads(LEADERBOARD_PATH.read_text(encoding="utf-8")).get("final_model") or {})
+        except Exception:
+            leaderboard_model = {}
+    # The locked-holdout ledger event is immutable.  Validation metrics may be
+    # superseded in the leaderboard by leakage-corrected validation-only
+    # evidence; use those corrected metrics while keeping holdout metrics frozen.
+    validation_metrics = leaderboard_model.get("validation_metrics") or final.get("validation_metrics") or {}
+    validation_remediation = leaderboard_model.get("validation_remediation") or final.get("validation_remediation") or []
+    spec = {
+        "schema_version": "loopagent.production_model_spec.v1",
+        "generated_at": utc_now(),
+        "source_session": final.get("session"),
+        "methodology_version": final.get("methodology_version"),
+        "source_evaluation_timestamp": final.get("timestamp"),
+        "candidate_status": "frozen_corrected_locked_holdout_candidate",
+        "temporal_splits": {
+            "train": {"start": TRAIN_START, "end": TRAIN_END},
+            "validation": {
+                "start": VALID_START,
+                "requested_end": (final.get("temporal_governance") or {}).get("validation_end_requested", VALID_END),
+                "effective_end": (final.get("temporal_governance") or {}).get("validation_end_effective"),
+            },
+            "locked_holdout": {"start": HOLDOUT_START, "end": HOLDOUT_END},
+            "label_expression": LABEL_EXPR,
+            "label_forward_sessions": LABEL_FORWARD_SESSIONS,
+            "strict_purge_gap_sessions": LABEL_FORWARD_SESSIONS,
+            "final_fit_cutoff": (final.get("temporal_governance") or {}).get("final_fit_cutoff"),
+        },
+        "features": {
+            "generator": "qlib.contrib.data.handler.Alpha158",
+            "feature_count": len(pruned_features),
+            "feature_names": pruned_features,
+            "selection": "validation permutation importance on LightGBM; positive-importance features, maximum 80",
+            "preprocessing": "per-date cross-sectional z-score; non-finite values converted to NaN then zero-filled after z-scoring",
+            "evolved_factor_names": final.get("kept_factor_names", []),
+        },
+        "model_config": {
+            **DEFAULT_MODEL_CONFIG,
+            "objective": "regression",
+            "random_seed": RANDOM_SEED,
+            "ensemble": {
+                "type": "fixed_linear",
+                "ridge_weight": 1.0 - float(DEFAULT_MODEL_CONFIG["lightgbm_weight"]),
+                "lightgbm_weight": float(DEFAULT_MODEL_CONFIG["lightgbm_weight"]),
+                "orientation_sign": validation_metrics.get("ensemble_orientation_sign", 1.0),
+            },
+        },
+        "rolling_validation_protocol": {
+            "type": "annual_expanding_origin_walk_forward",
+            "refit_frequency": "first prediction date of each calendar year",
+            "label_embargo_sessions_before_prediction_cutoff": LABEL_FORWARD_SESSIONS,
+            "lightgbm_early_stop_tail_fraction": 0.15,
+            "ridge_fit_rows": "all eligible purged history",
+            "folds": validation_metrics.get("rolling_fit_log", []),
+        },
+        "final_fit": {
+            **(final.get("final_fit") or {}),
+            "requested_prediction_cutoff": HOLDOUT_START,
+            "purged_fit_cutoff": (final.get("temporal_governance") or {}).get("final_fit_cutoff"),
+            "label_purge_sessions": LABEL_FORWARD_SESSIONS,
+        },
+        "lightgbm_best_iteration": final.get("lightgbm_best_iteration"),
+        "inference": {
+            "terminal_unlabeled_rows_retained": True,
+            "train_predictions_exported": False,
+            "prediction_columns": ["ridge", "lightgbm", "ensemble"],
+            "primary_signal_column": "ensemble",
+        },
+        "backtest_contract": {
+            "engine": "qlib.contrib.evaluate.backtest_daily",
+            "strategy": "qlib.contrib.strategy.TopkDropoutStrategy",
+            "topk": 10,
+            "n_drop": 2,
+            "method_sell": "bottom",
+            "method_buy": "top",
+            "benchmark": "SPY",
+            "deal_price": "close",
+            "open_cost": 0.001,
+            "close_cost": 0.001,
+            "terminal_interval_end": (final.get("backtest") or {}).get("terminal_interval_end"),
+        },
+        "evaluation_summary": {
+            "validation_ensemble": validation_metrics.get("ensemble", {}),
+            "validation_backtest": validation_metrics.get("backtest", {}),
+            "holdout_ensemble": (final.get("holdout_signal_metrics") or {}).get("ensemble", {}),
+            "holdout_backtest": final.get("backtest", {}),
+            "degradation_assessment": final.get("degradation_assessment", {}),
+            "validation_only_remediation": validation_remediation,
+        },
+        "artifacts": {
+            "signals_path": portable_path(signals_path),
+            "signals_sha256": sha256_file(signals_path),
+            "leaderboard_path": portable_path(LEADERBOARD_PATH),
+            "experiments_path": portable_path(EXPERIMENTS_PATH),
+        },
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(as_jsonable(spec), indent=2) + "\n", encoding="utf-8")
+    return spec
 
 
 def assess_holdout_degradation(validation_metrics: dict, final_backtest: dict, holdout_signal_metrics: dict) -> dict:
@@ -1302,7 +1632,14 @@ def holdout_evaluation_exists() -> bool:
     return any(e.get("event") == "locked_holdout_evaluation" for e in read_experiments()) or HOLDOUT_LOCK.exists()
 
 
-def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], baseline: dict, force_holdout: bool = False) -> dict:
+def final_ml_pipeline(
+    qlib_dir: Path,
+    kept: list[dict],
+    rounds: list[dict],
+    baseline: dict,
+    force_holdout: bool = False,
+    signals_path: Path = SIGNALS_PATH,
+) -> dict:
     if holdout_evaluation_exists() and not force_holdout:
         raise RuntimeError("Locked holdout has already been evaluated; refusing a second look")
 
@@ -1383,7 +1720,8 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
         )
     out = pd.concat(frames, ignore_index=True)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    out.to_parquet(SIGNALS_PATH, index=False)
+    signals_path.parent.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(signals_path, index=False)
     importance.to_csv(RESULTS_DIR / "permutation_importance.csv", index=False)
     report.to_csv(RESULTS_DIR / "holdout_qlib_backtest_report.csv")
     validation_report.to_csv(RESULTS_DIR / "validation_qlib_backtest_report.csv")
@@ -1399,7 +1737,7 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
         "validation_metrics": validation_metrics,
         "holdout_signal_metrics": holdout_signal_metrics,
         "backtest": backtest_metrics,
-        "signals_path": str(SIGNALS_PATH),
+        "signals_path": portable_path(signals_path),
         "lightgbm_best_iteration": int(getattr(models["lightgbm"], "best_iteration_", 0) or 0),
         "final_fit": final_fit_meta,
         "training_protocol": "strictly purged validation labels, annual expanding walk-forward validation refits, and one final purged pre-holdout refit",
@@ -1436,6 +1774,7 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
             },
         },
     )
+    export_production_model_spec(final, signals_path=signals_path)
     update_state(rounds, kept, final)
     write_report(baseline, rounds, kept, final)
 
@@ -1469,6 +1808,7 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
                 },
             },
         )
+        export_production_model_spec(final, signals_path=signals_path)
         update_state(rounds, kept, final)
         write_report(baseline, rounds, kept, final)
     return as_jsonable(final)
@@ -1476,20 +1816,42 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--qlib-dir", type=Path, default=LOOP_DIR / "data" / "qlib_bin")
+    parser.add_argument("--qlib-dir", type=Path, default=Path("02_qlib_rd_loop/data/qlib_bin"))
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--rounds", type=int, default=5, help="number of autonomous factor-evolution rounds; ten candidates per round")
+    parser.add_argument(
+        "--llm-provider",
+        choices=LLM_PROVIDERS,
+        default="none",
+        help="proposal backend; 'none' uses deterministic programmatic mutations at zero LLM cost",
+    )
+    parser.add_argument(
+        "--output-signals",
+        type=Path,
+        default=Path("02_qlib_rd_loop/results/ml_signals_v2.parquet"),
+        help="parquet output path for validation/holdout ML signals; relative paths are repository-relative",
+    )
     parser.add_argument("--skip-baseline", action="store_true")
     parser.add_argument("--skip-evolution", action="store_true")
     parser.add_argument("--skip-final", action="store_true")
     parser.add_argument("--force-holdout", action="store_true", help="dangerous: ignore one-shot holdout lock")
+    parser.add_argument("--export-production-spec-only", action="store_true", help="write production_model_spec.json from the frozen ledger and exit")
     parser.add_argument("--no-auto-git", action="store_true")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    if not args.qlib_dir.exists():
-        raise FileNotFoundError(f"Qlib binary directory does not exist: {args.qlib_dir}; run build_qlib_data.py first")
+    if args.rounds < 1:
+        raise ValueError("--rounds must be positive")
+    qlib_dir = resolve_repo_path(args.qlib_dir)
+    output_signals = resolve_repo_path(args.output_signals)
+    if args.export_production_spec_only:
+        export_production_model_spec(signals_path=output_signals)
+        print(json.dumps({"production_spec": portable_path(PRODUCTION_SPEC_PATH)}, indent=2), flush=True)
+        return 0
+    if not qlib_dir.exists():
+        raise FileNotFoundError(f"Qlib binary directory does not exist: {qlib_dir}; run build_qlib_data.py first")
     auto_git = not args.no_auto_git
     if not args.skip_final and not args.force_holdout and holdout_evaluation_exists():
         raise RuntimeError("Locked holdout has already been evaluated; refusing to overwrite frozen artifacts")
@@ -1497,16 +1859,22 @@ def main() -> int:
     baseline = None
     if not args.skip_baseline:
         print("running Alpha158 LightGBM/Ridge baseline", flush=True)
-        baseline = baseline_alpha158(args.qlib_dir)
-        update_state([], [])
+        baseline = baseline_alpha158(qlib_dir)
+        update_state([], [], expected_rounds=args.rounds)
         write_report(baseline, [], [])
         git_checkpoint("Add Alpha158 tabular baseline", auto_git)
 
     kept: list[dict] = []
     rounds: list[dict] = []
     if not args.skip_evolution:
-        print("running five autonomous factor-evolution rounds", flush=True)
-        kept, rounds = run_factor_evolution(args.qlib_dir, args.workers, auto_git)
+        print(f"running {args.rounds} autonomous factor-evolution rounds with llm_provider={args.llm_provider}", flush=True)
+        kept, rounds = run_factor_evolution(
+            qlib_dir,
+            args.workers,
+            auto_git,
+            num_rounds=args.rounds,
+            llm_provider=args.llm_provider,
+        )
     elif LEADERBOARD_PATH.exists():
         board = json.loads(LEADERBOARD_PATH.read_text(encoding="utf-8"))
         kept = board.get("kept_factors", [])
@@ -1517,10 +1885,17 @@ def main() -> int:
 
     if not args.skip_final:
         print("freezing model and executing one locked-holdout evaluation", flush=True)
-        final = final_ml_pipeline(args.qlib_dir, kept, rounds, baseline, force_holdout=args.force_holdout)
+        final = final_ml_pipeline(
+            qlib_dir,
+            kept,
+            rounds,
+            baseline,
+            force_holdout=args.force_holdout,
+            signals_path=output_signals,
+        )
         append_experiment({"event": "session2_pipeline_completed", "holdout_executed": True, "final_summary": final.get("backtest", {})})
-        git_checkpoint("Finalize evolved factor ensemble and locked holdout", auto_git)
-        print(json.dumps({"holdout": final["backtest"], "signals": str(SIGNALS_PATH)}, indent=2), flush=True)
+        git_checkpoint("Finalize evolved factor ensemble and locked holdout", auto_git, extra_paths=[output_signals])
+        print(json.dumps({"holdout": final["backtest"], "signals": portable_path(output_signals)}, indent=2), flush=True)
     return 0
 
 

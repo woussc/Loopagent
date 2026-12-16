@@ -1,0 +1,87 @@
+name: qlib-rd-loop
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Number of autonomous factor-evolution rounds to execute
+        required: true
+        default: "1"
+      llm_provider:
+        description: Proposal provider
+        required: true
+        default: none
+        type: choice
+        options:
+          - none
+          - gemini
+          - openai
+          - anthropic
+          - ollama
+      run_factor_evolution:
+        description: Build public data and execute the factor-evolution smoke loop
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  standalone-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run standalone unit tests
+        run: python -m pytest tests -q
+      - name: Verify headless CLI contract
+        run: |
+          python 02_qlib_rd_loop/rd_loop.py --help >/dev/null
+          python 02_qlib_rd_loop/rd_loop.py --export-production-spec-only
+
+  manual-factor-evolution:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_factor_evolution
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Build Qlib binary data
+        run: python 02_qlib_rd_loop/build_qlib_data.py
+      - name: Run headless factor evolution
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: >
+          python 02_qlib_rd_loop/rd_loop.py
+          --rounds "${{ inputs.rounds }}"
+          --llm-provider "${{ inputs.llm_provider }}"
+          --output-signals 02_qlib_rd_loop/results/ml_signals_v2.parquet
+          --skip-baseline
+          --skip-final
+          --workers 2
+          --no-auto-git
+      - name: Upload evolution artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qlib-rd-evolution-artifacts
+          path: |
+            02_qlib_rd_loop/results/factors_leaderboard.json
+            02_qlib_rd_loop/results/research_notes.json
+            EXPERIMENTS.jsonl
+          if-no-files-found: warn
