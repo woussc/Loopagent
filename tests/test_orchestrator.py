@@ -107,6 +107,14 @@ def test_automation_config_is_rrule_start_session():
     assert automation["actions"][0]["session"]["bypass_approval"] is True
 
 
+def test_auto_merge_is_head_commit_pinned_and_paper_only_guarded():
+    workflow = Path(".github/workflows/loop_watchdog.yml").read_text(encoding="utf-8")
+    assert "--match-head-commit" in workflow
+    assert "github.event.pull_request.head.sha" in workflow
+    assert "PAPER_ONLY = True" in workflow
+    assert "vars.ENABLE_AUTO_MERGE == 'true'" in workflow
+
+
 def test_cleanup_dry_run_only_reports(tmp_path):
     cache = tmp_path / "__pycache__"
     cache.mkdir()
