@@ -153,3 +153,7 @@ def test_production_spec_export_contains_frozen_contract(tmp_path):
     assert spec["model_config"]["ensemble"]["lightgbm_weight"] == 0.65
     assert spec["rolling_validation_protocol"]["label_embargo_sessions_before_prediction_cutoff"] == 2
     assert spec["final_fit"]["purged_fit_cutoff"] == "2024-11-27"
+
+    final["signals_path"] = r"C:\other-checkout\Loopagent\02_qlib_rd_loop\results\custom_signals.parquet"
+    derived = rd_loop.export_production_model_spec(final, output_path=out)
+    assert derived["artifacts"]["signals_path"] == "02_qlib_rd_loop/results/custom_signals.parquet"

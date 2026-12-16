@@ -157,6 +157,15 @@ def portable_path(path: str | Path) -> str:
         return p.as_posix()
 
 
+def resolve_recorded_artifact_path(recorded_path: str | Path) -> Path:
+    """Resolve a ledger artifact path across OSes and checkout locations."""
+    raw = str(recorded_path).replace("\\", "/")
+    marker = "02_qlib_rd_loop/"
+    if marker in raw:
+        return LOOP_DIR / raw.split(marker, 1)[1]
+    return resolve_repo_path(raw)
+
+
 def init_qlib(qlib_dir: Path):
     import qlib
 
@@ -1430,10 +1439,13 @@ def latest_locked_holdout_event() -> dict:
 def export_production_model_spec(
     final: dict | None = None,
     output_path: Path = PRODUCTION_SPEC_PATH,
-    signals_path: Path = SIGNALS_PATH,
+    signals_path: Path | None = None,
 ) -> dict:
     """Export the frozen model contract consumed by downstream auditor/execution sessions."""
     final = final or latest_locked_holdout_event()
+    if signals_path is None:
+        recorded_signals = final.get("signals_path")
+        signals_path = resolve_recorded_artifact_path(recorded_signals) if recorded_signals else SIGNALS_PATH
     pruned_features = list(final.get("pruned_features") or [])
     if len(pruned_features) != int(final.get("pruned_feature_count") or -1):
         raise ValueError("locked-holdout event does not contain a consistent pruned feature list")
@@ -1957,8 +1969,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-signals",
         type=Path,
-        default=Path("02_qlib_rd_loop/results/ml_signals_v2.parquet"),
-        help="parquet output path for validation/holdout ML signals; relative paths are repository-relative",
+        default=None,
+        help="parquet output path for validation/holdout ML signals; relative paths are repository-relative (default: frozen ledger path or 02_qlib_rd_loop/results/ml_signals_v2.parquet)",
     )
     parser.add_argument("--skip-baseline", action="store_true")
     parser.add_argument("--skip-evolution", action="store_true")
@@ -1974,9 +1986,10 @@ def main() -> int:
     if args.rounds < 1:
         raise ValueError("--rounds must be positive")
     qlib_dir = resolve_repo_path(args.qlib_dir)
-    output_signals = resolve_repo_path(args.output_signals)
+    requested_output_signals = resolve_repo_path(args.output_signals) if args.output_signals else None
+    output_signals = requested_output_signals or SIGNALS_PATH
     if args.export_production_spec_only:
-        export_production_model_spec(signals_path=output_signals)
+        export_production_model_spec(signals_path=requested_output_signals)
         print(json.dumps({"production_spec": portable_path(PRODUCTION_SPEC_PATH)}, indent=2), flush=True)
         return 0
     if not qlib_dir.exists():
