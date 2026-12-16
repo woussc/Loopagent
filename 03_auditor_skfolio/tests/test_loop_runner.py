@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from data_adapter import ArtifactDiscovery, clear_materialized_artifacts, latest_session1_signal, load_signal_parquet, trusted_artifact_ref
 from loop_runner import extract_json_payload
+from upstream_audit import reviewed_candidate_spec
 
 
 def artifact_with_epoch(path: Path, epoch: int) -> Path:
@@ -73,3 +74,11 @@ def test_superseding_v2_wins_even_without_commit_metadata(tmp_path: Path) -> Non
     v2.write_bytes(b"artifact")
     discovery = ArtifactDiscovery(root=tmp_path, signals_v1=v1, signals_v2=v2, ml_signals_v2=None, experiments=None)
     assert latest_session1_signal(discovery) == v2
+
+
+def test_reviewed_candidate_fixture_is_selected_by_signal_artifact_version() -> None:
+    v1_fixture, v1_hash = reviewed_candidate_spec("signals_v1.parquet")
+    v2_fixture, v2_hash = reviewed_candidate_spec("signals_v2.parquet")
+    assert v1_fixture.name == "session1_strategy_candidate_v1.py"
+    assert v2_fixture.name == "session1_strategy_candidate_v2.py"
+    assert v1_hash != v2_hash

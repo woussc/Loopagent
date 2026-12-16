@@ -39,8 +39,26 @@ from skfolio.model_selection import CombinatorialPurgedCV
 LOCKED_START = pd.Timestamp("2024-12-01")
 ETF_COST = 0.0010
 CRYPTO_COST = 0.0020
-AUDITED_CANDIDATE_SHA256 = "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a"
-AUDITED_CANDIDATE_PATH = Path(__file__).resolve().parent / "fixtures" / "session1_strategy_candidate.py"
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures"
+REVIEWED_CANDIDATES = {
+    "signals_v1.parquet": (
+        FIXTURE_DIR / "session1_strategy_candidate_v1.py",
+        "c01ab587509c3ded7c8614c98cd8274b29c8739742c96ab7b9c30e3ee48bcae6",
+    ),
+    "signals_v2.parquet": (
+        FIXTURE_DIR / "session1_strategy_candidate_v2.py",
+        "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a",
+    ),
+}
+
+
+def reviewed_candidate_spec(signal_path: str | Path) -> tuple[Path, str]:
+    artifact_name = Path(signal_path).name
+    try:
+        fixture_path, expected_hash = REVIEWED_CANDIDATES[artifact_name]
+    except KeyError as exc:
+        raise RuntimeError(f"no reviewed Session 1 candidate fixture registered for {artifact_name}") from exc
+    return fixture_path, expected_hash
 
 
 @dataclass
@@ -78,18 +96,20 @@ def canonical_python_sha256(payload: bytes) -> str:
     return hashlib.sha256(payload.replace(b"\r\n", b"\n")).hexdigest()
 
 
-def load_reviewed_session1_candidate(root: str | Path, cache_dir: str | Path) -> types.ModuleType:
-    """Load the reviewed fixture only after proving the upstream file matches it.
+def load_reviewed_session1_candidate(root: str | Path, cache_dir: str | Path, signal_path: str | Path) -> types.ModuleType:
+    """Load the artifact-versioned reviewed fixture after upstream hash verification.
 
     Branch Python is never imported directly: a research branch is mutable and
     may be writable by contributors who do not control the operator running the
-    audit.  If the upstream candidate changes, the audit fails closed until the
-    new diff is reviewed and the fixture/hash are deliberately refreshed.
+    audit.  `signals_v1` and superseding `signals_v2` were produced by distinct
+    reviewed candidate versions, so the fixture is selected by artifact name and
+    the corresponding upstream branch state must match its recorded hash.
     """
-    fixture_payload = AUDITED_CANDIDATE_PATH.read_bytes()
+    fixture_path, expected_hash = reviewed_candidate_spec(signal_path)
+    fixture_payload = fixture_path.read_bytes()
     fixture_hash = canonical_python_sha256(fixture_payload)
-    if fixture_hash != AUDITED_CANDIDATE_SHA256:
-        raise RuntimeError("reviewed Session 1 candidate fixture no longer matches its recorded SHA-256")
+    if fixture_hash != expected_hash:
+        raise RuntimeError(f"reviewed Session 1 candidate fixture {fixture_path.name} no longer matches its recorded SHA-256")
     upstream_path = extract_branch_file(
         root,
         "origin/session-1-autoresearch-vector",
@@ -99,13 +119,16 @@ def load_reviewed_session1_candidate(root: str | Path, cache_dir: str | Path) ->
     if upstream_path is None:
         raise RuntimeError("Session 1 strategy_candidate.py is unavailable on origin/session-1-autoresearch-vector")
     upstream_hash = canonical_python_sha256(upstream_path.read_bytes())
-    if upstream_hash != AUDITED_CANDIDATE_SHA256:
+    if upstream_hash != expected_hash:
         raise RuntimeError(
-            "unreviewed Session 1 strategy_candidate.py change detected; "
-            "review the upstream diff, refresh fixtures/session1_strategy_candidate.py, "
-            "and update AUDITED_CANDIDATE_SHA256 before auditing"
+            f"unreviewed or mismatched Session 1 strategy_candidate.py change detected for {Path(signal_path).name}; "
+            "review the upstream diff, refresh the versioned candidate fixture, "
+            "and update REVIEWED_CANDIDATES before auditing"
         )
-    return import_python_file(AUDITED_CANDIDATE_PATH, "session1_strategy_candidate_reviewed_fixture")
+    module = import_python_file(fixture_path, f"session1_strategy_candidate_reviewed_{fixture_path.stem}")
+    module.__reviewed_candidate_sha256__ = expected_hash
+    module.__reviewed_candidate_fixture__ = fixture_path.name
+    return module
 
 def cost_adjusted_signal_returns(
     signals: pd.DataFrame,
@@ -241,8 +264,12 @@ def evaluate_upstream_session1(
     trials = parse_trial_parameters(rows)
     generation_errors: dict[str, str] = {}
     trial_pnl: dict[str, pd.Series] = {}
+    reviewed_candidate_sha256 = None
+    reviewed_candidate_fixture = None
     if trials:
-        module = load_reviewed_session1_candidate(root, cache_dir)
+        module = load_reviewed_session1_candidate(root, cache_dir, signals_path)
+        reviewed_candidate_sha256 = getattr(module, "__reviewed_candidate_sha256__", None)
+        reviewed_candidate_fixture = getattr(module, "__reviewed_candidate_fixture__", None)
         trial_pnl, generation_errors = generate_variant_pnl(module, data, trials)
     # CPCV must operate only inside the selection window.  Feeding locked-holdout
     # rows into CPCV training folds would let the reserved evaluation period
@@ -318,6 +345,8 @@ def evaluate_upstream_session1(
         "locked_holdout_start": str(LOCKED_START.date()),
         "locked_holdout_rows": int(holdout_mask.sum()),
         "cost_model": "10 bps ETF / 20 bps crypto one-way independent close-close approximation",
-        "reviewed_candidate_sha256": AUDITED_CANDIDATE_SHA256,
+        "reviewed_candidate_sha256": reviewed_candidate_sha256,
+        "reviewed_candidate_fixture": reviewed_candidate_fixture,
+        "signal_artifact": Path(signals_path).name,
     }
     return UpstreamAuditResult(decision, candidate, asset_returns, artifacts, metadata)

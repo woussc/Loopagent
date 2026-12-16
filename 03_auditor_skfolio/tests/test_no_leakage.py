@@ -166,21 +166,27 @@ def make_multiasset_session1_data(n: int = 300, seed: int = 4101) -> dict[str, p
     return data
 
 
-AUDITED_CANDIDATE_SHA256 = "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a"
+AUDITED_CANDIDATE_V1_SHA256 = "c01ab587509c3ded7c8614c98cd8274b29c8739742c96ab7b9c30e3ee48bcae6"
+AUDITED_CANDIDATE_V2_SHA256 = "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a"
+REVIEWED_CANDIDATE_FIXTURES = (
+    ("session1_strategy_candidate_v1.py", AUDITED_CANDIDATE_V1_SHA256),
+    ("session1_strategy_candidate_v2.py", AUDITED_CANDIDATE_V2_SHA256),
+)
 
 
 def canonical_python_sha256(payload: bytes) -> str:
     return hashlib.sha256(payload.replace(b"\r\n", b"\n")).hexdigest()
 
 
-def load_session1_candidate():
-    target = Path(__file__).resolve().parents[1] / "fixtures" / "session1_strategy_candidate.py"
+def load_session1_candidate(fixture_name: str, expected_hash: str):
+    target = Path(__file__).resolve().parents[1] / "fixtures" / fixture_name
     payload = target.read_bytes()
-    assert canonical_python_sha256(payload) == AUDITED_CANDIDATE_SHA256
-    spec = importlib.util.spec_from_file_location("session1_strategy_candidate_leakage_test", target)
+    assert canonical_python_sha256(payload) == expected_hash
+    module_name = f"session1_strategy_candidate_leakage_test_{target.stem}"
+    spec = importlib.util.spec_from_file_location(module_name, target)
     module = importlib.util.module_from_spec(spec)
     assert spec is not None and spec.loader is not None
-    sys.modules["session1_strategy_candidate_leakage_test"] = module
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -193,14 +199,17 @@ def test_reviewed_session1_candidate_fixture_matches_upstream_branch() -> None:
         payload = subprocess.check_output(["git", "show", f"{ref}:{branch_path}"], cwd=repo_root)
     except (subprocess.CalledProcessError, FileNotFoundError):
         pytest.skip("Session 1 candidate branch is not available in this clone")
-    assert canonical_python_sha256(payload) == AUDITED_CANDIDATE_SHA256
+    assert canonical_python_sha256(payload) == AUDITED_CANDIDATE_V2_SHA256
 
 
+@pytest.mark.parametrize("fixture_name,expected_hash", REVIEWED_CANDIDATE_FIXTURES)
 @pytest.mark.parametrize("checkpoint_index", [180, 240])
 def test_session1_upstream_signals_are_bit_identical_when_future_rows_mutate(
     checkpoint_index: int,
+    fixture_name: str,
+    expected_hash: str,
 ) -> None:
-    candidate = load_session1_candidate()
+    candidate = load_session1_candidate(fixture_name, expected_hash)
     data = make_multiasset_session1_data()
     dates = data["close"].index
     as_of = dates[checkpoint_index]
