@@ -2,7 +2,7 @@
 
 The auditor appends structured, root-cause-oriented hypotheses here whenever a strategy is rejected. Entries are consumed by future Session 1 and Session 2 loops.
 
-## Auditor feedback — 2026-12-16T00:40:39Z
+## Auditor feedback— 2026-12-16T00:54:38Z
 
 - **standalone_momentum_harness** (`B_multiple_testing_gate`): insufficient DSR after cumulative trial adjustment. Evidence: `DSR 0.914 below 0.950 after exact cumulative N_trials=41`. Next: Lower effective N_trials by pre-registering parameter grids and reuse frozen validation splits; marginal Sharpe is indistinguishable from repeated-search noise.
 - **upstream_session1_signals** (`B_multiple_testing_gate`): in-sample to out-of-sample Sharpe decay. Evidence: `locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41)`. Next: Shorten signal half-life or add regime-conditional exposure caps; the in-sample edge does not survive walk-forward deployment.

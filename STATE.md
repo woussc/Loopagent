@@ -23,11 +23,11 @@
 
 ## Latest auditor diagnosis
 
-- Last run: `2026-12-16T00:40:39Z`
+- Last run: `2026-12-16T00:54:38Z`
 - Track A leakage red-team: `PASS`
 - Track B overfit gate: `FAIL`; DSR `0.914`, PBO `0.286`, retention `-37.1%`, N_trials `41`
 - Track C allocator loop: globally approved `none`; clean allocator diagnostics `hierarchical_risk_parity, nested_clusters_cvar`; flagged `inverse_volatility, distributionally_robust_cvar`
-- Data provenance: `asset-yfinance`
+- Data provenance: `asset-cache`
 
 ### Root-cause feedback for future loops
 - Overfit gate rejection: DSR 0.914 below 0.950 after exact cumulative N_trials=41

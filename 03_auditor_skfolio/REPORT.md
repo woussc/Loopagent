@@ -1,6 +1,6 @@
 # Hostile Statistical Auditor Report
 
-Generated: `2026-12-16T00:40:39Z`
+Generated: `2026-12-16T00:54:38Z`
 
 ## Executive verdict
 
@@ -47,20 +47,16 @@ Generated: `2026-12-16T00:40:39Z`
     "C:\\Users\\Administrator\\repos\\Loopagent\\EXPERIMENTS.jsonl",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\main\\EXPERIMENTS.jsonl",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\EXPERIMENTS.jsonl",
-    "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\EXPERIMENTS.jsonl",
-    "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-3-auditor-skfolio\\EXPERIMENTS.jsonl",
-    "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-4-nautilus-orchestrator\\EXPERIMENTS.jsonl"
+    "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\EXPERIMENTS.jsonl"
   ],
   "selected_experiments_path": "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\EXPERIMENTS.jsonl",
   "materialized_branch_artifacts": [
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\ml_signals_v2.parquet",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\EXPERIMENTS.jsonl",
-    "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-4-nautilus-orchestrator\\EXPERIMENTS.jsonl",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\signals_v1.parquet",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\signals_v2.parquet",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\strategy_candidate.py",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\EXPERIMENTS.jsonl",
-    "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-3-auditor-skfolio\\EXPERIMENTS.jsonl",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\main\\EXPERIMENTS.jsonl"
   ],
   "harness_rows": 2250,
@@ -81,7 +77,7 @@ Generated: `2026-12-16T00:40:39Z`
       "rows": "2996",
       "assets": "SPY,QQQ,IWM,DIA,EFA,EEM,TLT,IEF,LQD,HYG,GLD,SLV,XLF,XLE,XLK,BTC-USD,ETH-USD,SOL-USD,XRP-USD,DOGE-USD"
     },
-    "market_data_provenance": "asset-yfinance",
+    "market_data_provenance": "asset-cache",
     "trial_count_with_params": 41,
     "trial_variants_reconstructed": 41,
     "generation_errors": {},
@@ -89,7 +85,9 @@ Generated: `2026-12-16T00:40:39Z`
     "locked_holdout_start": "2024-12-01",
     "locked_holdout_rows": 501,
     "cost_model": "10 bps ETF / 20 bps crypto one-way independent close-close approximation",
-    "reviewed_candidate_sha256": "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a"
+    "reviewed_candidate_sha256": "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a",
+    "reviewed_candidate_fixture": "session1_strategy_candidate_v2.py",
+    "signal_artifact": "signals_v2.parquet"
   }
 }
 ```

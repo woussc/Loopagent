@@ -103,10 +103,10 @@
   },
   "approved_count": 0,
   "approved_strategies": [],
-  "generated_at": "2026-12-16T00:40:39Z",
+  "generated_at": "2026-12-16T00:54:38Z",
   "leakage_gate": {
     "command": "C:\\Program Files\\Python313\\python.exe -m pytest C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\tests -q",
-    "output_tail": "....................                                                     [100%]\n20 passed in 3.08s\n",
+    "output_tail": "..............................                                           [100%]\n30 passed in 3.44s\n",
     "passed": true,
     "returncode": 0
   },
@@ -121,9 +121,7 @@
       "C:\\Users\\Administrator\\repos\\Loopagent\\EXPERIMENTS.jsonl",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\main\\EXPERIMENTS.jsonl",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\EXPERIMENTS.jsonl",
-      "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\EXPERIMENTS.jsonl",
-      "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-3-auditor-skfolio\\EXPERIMENTS.jsonl",
-      "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-4-nautilus-orchestrator\\EXPERIMENTS.jsonl"
+      "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\EXPERIMENTS.jsonl"
     ],
     "harness_assets": [
       "GLD",
@@ -137,12 +135,10 @@
     "materialized_branch_artifacts": [
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\ml_signals_v2.parquet",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\EXPERIMENTS.jsonl",
-      "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-4-nautilus-orchestrator\\EXPERIMENTS.jsonl",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\signals_v1.parquet",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\signals_v2.parquet",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\strategy_candidate.py",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\EXPERIMENTS.jsonl",
-      "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-3-auditor-skfolio\\EXPERIMENTS.jsonl",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\main\\EXPERIMENTS.jsonl"
     ],
     "n_trials_exact": 41,
@@ -151,10 +147,12 @@
       "generation_errors": {},
       "locked_holdout_rows": 501,
       "locked_holdout_start": "2024-12-01",
-      "market_data_provenance": "asset-yfinance",
+      "market_data_provenance": "asset-cache",
       "mode": "upstream_session1_signals",
+      "reviewed_candidate_fixture": "session1_strategy_candidate_v2.py",
       "reviewed_candidate_sha256": "d55c17757ee256d3a3e1b75b2ead2e249ddf2f302079c03c925f1b8218b4277a",
       "selection_window_end": "2024-11-30",
+      "signal_artifact": "signals_v2.parquet",
       "signal_meta": {
         "assets": "SPY,QQQ,IWM,DIA,EFA,EEM,TLT,IEF,LQD,HYG,GLD,SLV,XLF,XLE,XLK,BTC-USD,ETH-USD,SOL-USD,XRP-USD,DOGE-USD",
         "path": "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\signals_v2.parquet",
@@ -308,6 +306,6 @@
       ]
     }
   ],
-  "started_at": "2026-12-16T00:39:48Z",
+  "started_at": "2026-12-16T00:53:51Z",
   "track_errors": {}
 }
