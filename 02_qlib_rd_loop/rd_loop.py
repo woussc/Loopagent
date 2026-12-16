@@ -13,6 +13,7 @@ backtesting.  The machine-learning layer is deliberately CPU-tabular only
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -203,8 +204,118 @@ def panel_to_long(panel: pd.DataFrame, value_col: str = "value") -> pd.DataFrame
     return out[["datetime", "instrument", value_col]].copy()
 
 
+EXPRESSION_FUNCTIONS = {
+    "abs": None,
+    "corr": 2,
+    "greater": None,
+    "kurt": 1,
+    "less": None,
+    "log": None,
+    "max": 1,
+    "mean": 1,
+    "min": 1,
+    "quantile": 1,
+    "ref": 1,
+    "rsquare": 1,
+    "sign": None,
+    "skew": 1,
+    "slope": 1,
+    "std": 1,
+    "sum": 1,
+}
+EXPRESSION_FIELDS = {"open", "high", "low", "close", "volume", "vwap", "amount", "factor"}
+
+
+def _numeric_ast_value(node: ast.AST) -> float | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        inner = _numeric_ast_value(node.operand)
+        if inner is not None:
+            return inner if isinstance(node.op, ast.UAdd) else -inner
+    return None
+
+
+def expression_static_errors(expression: str) -> list[str]:
+    """Reject non-whitelisted or forward-looking Qlib expression syntax.
+
+    Qlib expressions are evaluator input, so LLM-generated text must be a
+    restricted arithmetic AST: OHLCV fields, numeric constants, arithmetic,
+    and a small set of named time-series operators only.  In particular this
+    rejects nested negative ``Ref`` lags that a flat regex can miss.
+    """
+    errors: list[str] = []
+
+    def add(reason: str) -> None:
+        if reason not in errors:
+            errors.append(reason)
+
+    pythonish = re.sub(r"\$([A-Za-z][A-Za-z0-9_]*)", r"\1", expression)
+    try:
+        tree = ast.parse(pythonish, mode="eval")
+    except SyntaxError:
+        return ["invalid_expression_syntax"]
+
+    def walk(node: ast.AST) -> None:
+        if isinstance(node, ast.Expression):
+            walk(node.body)
+            return
+        if isinstance(node, ast.Constant):
+            if not isinstance(node.value, (int, float)) or isinstance(node.value, bool) or not np.isfinite(float(node.value)):
+                add("unsafe_expression_constant")
+            return
+        if isinstance(node, ast.Name):
+            if node.id.lower() not in EXPRESSION_FIELDS:
+                add(f"unsafe_expression_name:{node.id}")
+            return
+        if isinstance(node, ast.BinOp):
+            if not isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+                add("unsafe_expression_operator")
+            walk(node.left)
+            walk(node.right)
+            return
+        if isinstance(node, ast.UnaryOp):
+            if not isinstance(node.op, (ast.UAdd, ast.USub)):
+                add("unsafe_expression_operator")
+            walk(node.operand)
+            return
+        if isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name):
+                add("unsafe_expression_call")
+            else:
+                func = node.func.id.lower()
+                if func not in EXPRESSION_FUNCTIONS:
+                    add(f"unsafe_expression_function:{node.func.id}")
+                else:
+                    window_index = EXPRESSION_FUNCTIONS[func]
+                    if node.keywords:
+                        add("unsafe_expression_keyword_argument")
+                    if func == "ref":
+                        if len(node.args) != 2:
+                            add("invalid_ref_arity")
+                        else:
+                            lag = _numeric_ast_value(node.args[1])
+                            if lag is None or not float(lag).is_integer():
+                                add("invalid_ref_lag")
+                            elif lag < 0:
+                                add("future_reference_negative_lag")
+                    elif window_index is not None and len(node.args) > window_index:
+                        window = _numeric_ast_value(node.args[window_index])
+                        if window is None or not float(window).is_integer() or window <= 0:
+                            add(f"invalid_{func}_window")
+            for arg in node.args:
+                walk(arg)
+            for keyword in node.keywords:
+                walk(keyword.value)
+            return
+        add(f"unsafe_expression_node:{type(node).__name__}")
+
+    walk(tree)
+    return errors
+
+
 def leakage_scan(expression: str) -> list[str]:
-    reasons = []
+    reasons = expression_static_errors(expression)
     if re.search(r"Ref\s*\(\s*[^,]+,\s*-\s*\d+", expression, flags=re.IGNORECASE):
         reasons.append("future_reference_negative_lag")
     banned = ["ffill", "forward_fill", "fillna", "shift(-", "future"]
@@ -212,7 +323,7 @@ def leakage_scan(expression: str) -> list[str]:
     for token in banned:
         if token in lowered:
             reasons.append(f"forbidden_leakage_token:{token}")
-    return reasons
+    return list(dict.fromkeys(reasons))
 
 
 def daily_rank_ic(frame: pd.DataFrame, value_col: str, label_col: str = "label") -> pd.Series:

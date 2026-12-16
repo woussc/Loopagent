@@ -67,14 +67,23 @@ def test_llm_response_parser_accepts_valid_json_and_blocks_negative_lag(monkeypa
     assert len(specs) == 10
     assert specs[0].round_hint == 1
 
-    bad = dict(rows[0], expression="Ref($close,-1)")
+    bad = dict(rows[0], expression="Mean(Ref($close,-1),5)")
     monkeypatch.setattr(rd_loop, "_provider_completion", lambda provider, prompt: json.dumps([bad] * 10))
     try:
         rd_loop.llm_factor_proposals("openai", 1, [])
     except ValueError as exc:
         assert "leakage" in str(exc)
     else:
-        raise AssertionError("negative-lag LLM proposal was not rejected")
+        raise AssertionError("nested negative-lag LLM proposal was not rejected")
+
+    malicious = dict(rows[0], expression="__import__('os').system('id')")
+    monkeypatch.setattr(rd_loop, "_provider_completion", lambda provider, prompt: json.dumps([malicious] * 10))
+    try:
+        rd_loop.llm_factor_proposals("openai", 1, [])
+    except ValueError as exc:
+        assert "leakage" in str(exc)
+    else:
+        raise AssertionError("Python-like LLM proposal was not rejected")
 
 
 def test_cli_flags_parse_headless_orchestrator_invocation(monkeypatch):
