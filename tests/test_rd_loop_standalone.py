@@ -67,6 +67,11 @@ def test_llm_response_parser_accepts_valid_json_and_blocks_negative_lag(monkeypa
     assert len(specs) == 10
     assert specs[0].round_hint == 1
 
+    prior = [{"factor": {"name": "test_factor_0"}}]
+    specs = rd_loop.llm_factor_proposals("openai", 2, prior)
+    assert specs[0].name != "test_factor_0"
+    assert specs[0].name.startswith("test_factor_0_r2_")
+
     bad = dict(rows[0], expression="Mean(Ref($close,-1),5)")
     monkeypatch.setattr(rd_loop, "_provider_completion", lambda provider, prompt: json.dumps([bad] * 10))
     try:

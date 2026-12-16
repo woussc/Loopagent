@@ -541,6 +541,11 @@ def llm_factor_proposals(provider: str, round_idx: int, prior_trials: list[dict]
         raise ValueError(f"LLM returned {len(rows)} proposals, expected {count}")
     specs: list[FactorSpec] = []
     names: set[str] = set()
+    prior_names = {
+        str((trial.get("factor") or {}).get("name"))
+        for trial in prior_trials
+        if (trial.get("factor") or {}).get("name")
+    }
     for idx, row in enumerate(rows, 1):
         if not isinstance(row, dict):
             raise ValueError("LLM proposal row is not an object")
@@ -552,8 +557,13 @@ def llm_factor_proposals(provider: str, round_idx: int, prior_trials: list[dict]
             raise ValueError("LLM proposal missing name, expression, or hypothesis")
         if leakage_scan(expression):
             raise ValueError(f"LLM proposal {name} failed static leakage scan")
-        if name in names:
-            name = f"{name}_r{round_idx}_{idx}"
+        if name in names or name in prior_names:
+            base_name = name
+            suffix = 1
+            name = f"{base_name}_r{round_idx}_{idx}"
+            while name in names or name in prior_names:
+                suffix += 1
+                name = f"{base_name}_r{round_idx}_{idx}_{suffix}"
         names.add(name)
         specs.append(
             FactorSpec(
