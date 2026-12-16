@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from data_adapter import ETF_UNIVERSE, ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, download_public_etf_ohlcv, latest_session1_signal, load_signal_parquet, market_data_for_index, trusted_artifact_ref
 from loop_runner import build_gatekeeper_command, extract_json_payload
-from upstream_audit import reviewed_candidate_spec
+from upstream_audit import reviewed_candidate_spec, validate_upstream_market_data
 from gatekeeper_cli import signal_adapter_errors, strategy_gate_approved
 
 
@@ -216,3 +216,23 @@ def test_partial_real_download_preferred_over_complete_synthetic_cache(tmp_path:
     assert set(panel["ticker"]) == {"AAA"}
     cached = pd.read_parquet(cache_file)
     assert set(cached["ticker"]) == {"AAA", "BBB"}
+
+
+def test_upstream_market_data_validation_rejects_partial_or_synthetic() -> None:
+    panel = pd.DataFrame({"ticker": ["AAA"], "close": [100.0]})
+    try:
+        validate_upstream_market_data(panel, ["AAA", "BBB"], "asset-yfinance-partial")
+    except ValueError as exc:
+        assert "BBB" in str(exc)
+    else:
+        raise AssertionError("partial upstream market data must fail closed")
+
+    complete = pd.DataFrame({"ticker": ["AAA", "BBB"], "close": [100.0, 100.0]})
+    try:
+        validate_upstream_market_data(complete, ["AAA", "BBB"], "asset-deterministic-fallback")
+    except ValueError as exc:
+        assert "untrusted market-data provenance" in str(exc)
+    else:
+        raise AssertionError("synthetic upstream market data must fail closed")
+
+    validate_upstream_market_data(complete, ["AAA", "BBB"], "asset-yfinance")

@@ -24,6 +24,7 @@ from data_adapter import (
     download_asset_ohlcv,
     load_signal_parquet,
     market_data_for_index,
+    panel_missing_tickers,
     read_experiment_rows,
 )
 from overfit_metrics import (
@@ -236,6 +237,17 @@ def trial_cpcv_matrix(
     )
 
 
+def validate_upstream_market_data(panel: pd.DataFrame, tickers: list[str], provenance: str) -> None:
+    missing = panel_missing_tickers(panel, tickers)
+    problems = []
+    if missing:
+        problems.append(f"missing authenticated OHLCV for {', '.join(missing)}")
+    if provenance != "asset-yfinance":
+        problems.append(f"untrusted market-data provenance {provenance}")
+    if problems:
+        raise ValueError("upstream audit market data is incomplete or synthetic: " + "; ".join(problems))
+
+
 def evaluate_upstream_session1(
     root: str | Path,
     signals_path: str | Path,
@@ -256,6 +268,7 @@ def evaluate_upstream_session1(
         cache_dir=cache_dir,
         allow_network=allow_network,
     )
+    validate_upstream_market_data(panel, tickers, provenance)
     data = market_data_for_index(panel, tickers, pd.DatetimeIndex(signals.index))
     candidate, gross, costs = cost_adjusted_signal_returns(signals, data["close"])
     asset_returns = data["close"].replace(0.0, np.nan).pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan).fillna(0.0)

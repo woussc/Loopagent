@@ -537,6 +537,10 @@ def main(argv: list[str] | None = None) -> int:
     track_errors: dict[str, str] = {}
     if ingestion_errors:
         track_errors["artifact_ingestion"] = json.dumps(json_safe(ingestion_errors), sort_keys=True)
+    if str(metadata.get("price_provenance", "")).endswith("-partial"):
+        track_errors["harness_market_data"] = (
+            "incomplete public ETF market data; allocator approval is blocked instead of scoring a reduced universe"
+        )
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {}
