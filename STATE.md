@@ -13,7 +13,7 @@ Updated: 2026-12-16 UTC
 - Last vector commit hash before the main-integration merge: `eebfabd`
 - Active vector branch: `session-1-autoresearch-vector`
 - Round 2 evidence is frozen in `01_autoresearch_vector/results/`; no round-v3 locked-holdout evidence exists.
-- `signals_v1.parquet` and superseding `signals_v2.parquet` are present on this branch; `ml_signals_v2.parquet` is present on the upstream Session 2 branch until merged.
+- `signals_v1.parquet`, superseding `signals_v2.parquet`, and Qlib `ml_signals_v2.parquet` are all present on this integrated branch.
 
 ### Vector active bottlenecks
 
@@ -35,6 +35,19 @@ Updated: 2026-12-16 UTC
 Finalized round v2 after one superseding locked-holdout run; see `01_autoresearch_vector/results/REPORT.md`. Standalone headless infrastructure routes round-v3 iteration through `python -m 01_autoresearch_vector.run_loop --iterations 10 --llm-provider none`; normal iteration never consumes the locked holdout.
 
 `2024-12-01` through `2026-12-01` is forbidden during iteration. No trial may train, select, validate, CPCV-score, or compare trials on it; each research round may consume it once only after selection is frozen.
+
+## Qlib factor-model state
+
+- Qlib dataset: 30 liquid US ETFs + 30 large-cap liquid equities, adjusted daily OHLCV, 2015-01-02 through 2026-12-01.
+- Production contract: `02_qlib_rd_loop/results/production_model_spec.json` with 39 pruned Alpha158 features, rolling-model configuration, temporal purge metadata, artifact paths, and signal SHA-256.
+- Train: 2015-01-01 through 2021-12-31; validation: 2022-01-01 through 2024-11-30 with the final two label-horizon sessions purged; locked holdout: 2024-12-01 through 2026-12-01.
+- The original flawed Qlib holdout is retained as `invalidated_leakage_bug`; one user-authorized corrected superseding evaluation is frozen and must not be rerun without explicit user authorization.
+- Corrected Qlib holdout net annualized return: `0.12584986220470418`; net Sharpe: `0.6210519375191417`; RankIC: `0.009783946546129229`.
+- Corrected validation ensemble RankIC: `0.0161981930072408`; validation is feature-selection evidence, not untouched true OOS evidence.
+- Corrected factor rounds completed: 5/5; trials: 50/50; kept evolved factors: 0.
+- Post-holdout validation-only remediation completed two iterations because the predeclared RankIC degradation trigger fired; those iterations did not alter the frozen holdout.
+- Headless future rounds use `python 02_qlib_rd_loop/rd_loop.py --rounds N --llm-provider none --output-signals ...`; `none` is deterministic zero-cost mutation mode.
+- Qlib requires Python 3.11/3.12 because `pyqlib` has no cp313 wheels; vector research, hostile audit, and Nautilus execution use Python 3.13+.
 
 ## Hostile auditor state
 
@@ -82,7 +95,7 @@ Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, positive finite 2-ti
 
 ### Operational status
 
-- `EXPERIMENTS.jsonl` is append-only and now contains vector-research rows, Session 3 auditor rows, and 18 Nautilus execution iterations across two append-only stress-matrix runs.
+- `EXPERIMENTS.jsonl` is append-only and now contains vector-research rows, Qlib RD rows, Session 3 auditor rows, and 18 Nautilus execution iterations across two append-only stress-matrix runs.
 - Risk audit JSONL files persist under `04_nautilus_exec/artifacts/risk_audits/`.
 - Root orchestration/tests are inherited from Session 4; the hostile auditor has 39 passing module tests on its branch.
 - Canonical orchestration: `orchestrator/autonomous_runner.py`, running in GitHub Actions on `ubuntu-latest` or locally with `LLM_PROVIDER` set to `gemini`, `openai`, `anthropic`, `openrouter`, `ollama`, or zero-cost `rule_based`.
@@ -97,7 +110,7 @@ Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, positive finite 2-ti
 3. Do not use Freqtrade's backtester; use it only as an operations reference.
 4. Inspect installed NautilusTrader v2 stubs before changing execution APIs.
 5. Append experiments; do not rewrite historical `EXPERIMENTS.jsonl` rows except during an explicitly documented regeneration.
-6. Do not weaken vector-research holdout governance or reuse round-v2 locked evidence for iteration.
+6. Do not weaken vector-research or Qlib holdout governance, reuse round-v2 locked evidence for iteration, or rerun the frozen corrected Qlib locked holdout without explicit user authorization.
 7. Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.
 8. Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.
 9. Reuse the auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.

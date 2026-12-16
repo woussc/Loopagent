@@ -1,8 +1,8 @@
 # Loopagent
 
-Loopagent is a controlled-autonomy quantitative research loop: deterministic market data, vectorized research, hostile audit checks, a NautilusTrader execution verifier, risk guardrails, and a provider-agnostic autonomous mutation runner. It runs without Devin in GitHub Actions, locally, or in Docker.
+Loopagent is a controlled-autonomy quantitative research loop: public-market data ingestion, Qlib/RD-Agent-style factor research, vectorized research, hostile audit checks, a NautilusTrader execution verifier, risk guardrails, and a provider-agnostic autonomous mutation runner. It runs without Devin in GitHub Actions, locally, or in Docker.
 
-> Repository integration note: the vector-research loop, hostile skfolio auditor, and Nautilus execution verifier were built in concurrent sessions and are now integrated. The auditor artifact `03_auditor_skfolio/results/approved_strategies.json` currently has an empty `approved_strategies` array, so the execution adapter uses its verified fallback strategy.
+The vector-research loop, Qlib factor-mining loop, hostile skfolio auditor, and Nautilus execution verifier were built in concurrent sessions and are integrated here. The auditor artifact `03_auditor_skfolio/results/approved_strategies.json` currently has an empty `approved_strategies` array because the upstream signal evidence fails the overfit/retention gates, so execution uses the verified fallback strategy until the auditor approves a real candidate.
 
 ## Architecture
 
@@ -11,14 +11,24 @@ Loopagent is a controlled-autonomy quantitative research loop: deterministic mar
 | `01_data/` | Deterministic OHLCV generation/loading and schema validation. |
 | `01_autoresearch_vector/` | Frozen vectorbt/quantstats evaluator, data loader, low-degree structural mutation loop, and evidence-linked vector strategy candidate. |
 | `02_research/` | Vectorized no-lookahead reference backtest; weights are shifted one bar. |
+| `02_qlib_rd_loop/` | Public OHLCV ingestion into Qlib binary format, Alpha158/Ridge/LightGBM research, autonomous factor evolution, temporal purge governance, and the frozen production model specification. |
 | `03_auditor_skfolio/` | Hostile statistical auditor: leakage red-team, exact-trial DSR/CPCV-PBO gates, random-null benchmark, skfolio allocator stress loop, and approved-strategy verdict artifacts. |
 | `04_nautilus_exec/` | NautilusTrader v2 event-driven catalog, strategy adapter, friction stress verifier, and controlled-autonomy risk guardrails. |
 | `.github/workflows/loop_watchdog.yml` | Push/PR verification plus weekly/manual autonomous loop on `ubuntu-latest`; no `DEVIN_API_KEY` is required. |
 | `orchestrator/` | Provider-agnostic autonomous runner, experiment ledger verification, artifact cleanup, health summary, hard-stop gates, and optional legacy Devin script. |
 
+## Python environment split
+
+The repository intentionally uses two Python generations because the pinned execution and Qlib stacks do not currently share a compatible interpreter:
+
+- Python 3.11/3.12: `02_qlib_rd_loop` (`pyqlib` wheels are published through cp312, not cp313).
+- Python 3.13+: `01_autoresearch_vector`, `03_auditor_skfolio`, and `04_nautilus_exec` (`nautilus_trader==2.0.0rc11` requires Python >=3.13).
+
+`requirements.txt` uses Python-version environment markers, so `python -m pip install -r requirements.txt` installs the compatible subset for the interpreter in use. The Qlib workflow runs on Python 3.11 and executes `tests/test_rd_loop_standalone.py`; the orchestrator/execution workflow runs the full suite on Python 3.13, where the Qlib standalone tests do not require `pyqlib` imports.
+
 ## Session topology
 
-1. `01_autoresearch_vector/` — upstream research and signal generation.
+1. `01_autoresearch_vector/` — upstream vector research and signal generation.
 2. `02_qlib_rd_loop/` — Qlib binary-data construction, machine-learning research iterations, factor evolution, and experiment logging.
 3. `03_auditor_skfolio/` — hostile statistical auditing, leakage red-teaming, overfit gates, and portfolio/tail-risk allocation.
 4. `04_nautilus_exec/` — event-driven execution verification and paper-only risk guardrails.
@@ -27,7 +37,7 @@ The auditor is intentionally independent from upstream generation code. It disco
 
 ## Standalone autoresearch vector loop
 
-`01_autoresearch_vector` is headless and does not require Devin. From the repository root on Linux, macOS, or Windows:
+Use the Python 3.13 vector/auditor/execution environment. `01_autoresearch_vector` is headless and does not require Devin:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -38,9 +48,39 @@ python -m 01_autoresearch_vector.run_loop --iterations 10 --llm-provider none
 
 The vector locked holdout is never run during normal iteration. Passing `--finalize` is the explicit one-time round-finalization control and consumes that round's locked-holdout evaluation. Round 2 evidence is frozen; no round-v3 holdout evidence exists.
 
+## Qlib R&D loop quick start
+
+Use Python 3.11 or 3.12:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest tests/test_rd_loop_standalone.py -q
+python 02_qlib_rd_loop/build_qlib_data.py
+python 02_qlib_rd_loop/rd_loop.py --help
+```
+
+Headless future factor-evolution rounds can run without Devin or LLM spend. Relative paths are resolved from the repository root, so the same command works on Linux CI, macOS, Windows, or an orchestrator subprocess:
+
+```bash
+python 02_qlib_rd_loop/rd_loop.py   --rounds 1   --llm-provider none   --output-signals 02_qlib_rd_loop/results/ml_signals_v2.parquet   --skip-baseline   --skip-final   --no-auto-git
+```
+
+`--llm-provider` also accepts `gemini`, `openai`, `anthropic`, or `ollama`; unavailable providers fall back deterministically to programmatic expression mutations. The manual workflow `.github/workflows/qlib-rd-loop.yml` can build the public dataset and execute the same headless loop. The frozen downstream model contract is `02_qlib_rd_loop/results/production_model_spec.json`; regenerate it without touching Qlib data or holdout locks with `python 02_qlib_rd_loop/rd_loop.py --export-production-spec-only`.
+
+## Hostile auditor quick start
+
+Use the Python 3.13 execution/auditor environment:
+
+```bash
+python -m pytest 03_auditor_skfolio/tests -q
+python 03_auditor_skfolio/loop_runner.py --audit-only
+```
+
+The gatekeeper is fail-closed by default: it exits non-zero when a hard gate rejects the audited strategy, after writing all evidence artifacts. Use `--audit-only` when generating diagnostics without enforcing the gate.
+
 ## Exact dependency pin
 
-`nautilus_trader==2.0.0rc11` is pinned in `requirements.txt`. This is the newest v2 release candidate published to PyPI at implementation time; no stable `2.x` release was published. The implementation was written against the installed package and type stubs (`nautilus_trader/*/__init__.pyi`) and cross-checked with the upstream `nautechsystems/nautilus_trader` examples.
+`nautilus_trader==2.0.0rc11` is pinned in `requirements.txt` for Python 3.13+. This is the newest v2 release candidate published to PyPI at implementation time; no stable `2.x` release was published. The implementation was written against the installed package and type stubs (`nautilus_trader/*/__init__.pyi`) and cross-checked with the upstream `nautechsystems/nautilus_trader` examples. The Qlib RD stack remains pinned separately for Python <3.13 because `pyqlib` has no cp313 wheels.
 
 Freqtrade was inspected only for operating patterns, not for backtesting logic:
 
@@ -62,15 +102,6 @@ Generated with deterministic seed `734`, 120 daily bars, paper-only execution, a
 | 2 ticks + 2x fees + 1-bar delayed fill | 0.06 | 2.139 | 0.044 | 5.03x | 48 |
 
 The vectorized reference Sharpe is `2.183` after matching the next-close entry timing; the latest multiple-testing-adjusted DSR proxy is `0.933` with PBO proxy `0.0`, so the strict `DSR >= 0.95` success gate is not yet met. The verifier iterates dead-bands `0.00`, `0.03`, and `0.06`, selects the lowest Sharpe decay per stress case, and appends every trial to `EXPERIMENTS.jsonl`. Full details are in `04_nautilus_exec/REPORT.md` and `04_nautilus_exec/execution_stress_report.json`.
-
-## Hostile auditor quick start
-
-```bash
-python -m pytest 03_auditor_skfolio/tests -q
-python 03_auditor_skfolio/loop_runner.py --audit-only
-```
-
-The gatekeeper is fail-closed by default: it exits non-zero when a hard gate rejects the audited strategy, after writing all evidence artifacts. Use `--audit-only` when generating diagnostics without enforcing the gate.
 
 ## 5-step Devin-free activation guide
 
@@ -126,7 +157,7 @@ Supported providers are `gemini`, `openai`, `anthropic`, `openrouter`, `ollama`,
 
 ### 3. Configure GitHub for cloud automation
 
-Merge this branch's workflow to `main` because scheduled GitHub Actions run from the default branch. Then open **Settings â†’ Secrets and variables â†’ Actions** and add either or both of:
+Merge this branch's workflow to `main` because scheduled GitHub Actions run from the default branch. Then open **Settings → Secrets and variables → Actions** and add either or both of:
 
 - Secret `GEMINI_API_KEY`
 - Secret `OPENAI_API_KEY`
@@ -137,7 +168,7 @@ Optionally add variable `LLM_PROVIDER` (`gemini`, `openai`, `anthropic`, `openro
 
 ### 4. Run or schedule the loop
 
-Manual cloud run: **Actions â†’ loop-watchdog â†’ Run workflow**, optionally selecting a provider. Weekly cloud run: automatic every Monday at 13:00 UTC. The GitHub job runs `orchestrator/autonomous_runner.py` directly on `ubuntu-latest` and uses only `GITHUB_TOKEN` to push winning `auto-loop/run-<timestamp>` branches and open PRs.
+Manual cloud run: **Actions → loop-watchdog → Run workflow**, optionally selecting a provider. Weekly cloud run: automatic every Monday at 13:00 UTC. The GitHub job runs `orchestrator/autonomous_runner.py` directly on `ubuntu-latest` and uses only `GITHUB_TOKEN` to push winning `auto-loop/run-<timestamp>` branches and open PRs.
 
 Local commands:
 
@@ -168,7 +199,7 @@ Each run prints a JSON outcome: `skipped`, `discarded`, or `winner`. Winners upd
 
 ## Autonomous-runner safety contract
 
-The runner reads `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md` before proposing a mutation. It accepts only numeric constant assignments inside `EVOLVE-BLOCK` in `04_nautilus_exec/strategy_candidate.py`; arbitrary LLM-generated executable code is rejected by AST validation.
+The runner reads `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md` before proposing a mutation. It accepts only numeric constant assignments inside `EVOLVE-BLOCK` in `01_autoresearch_vector/strategy_candidate.py`; arbitrary LLM-generated executable code is rejected by AST validation.
 
 Automatic iteration stops before mutation when either hard stop is reached:
 

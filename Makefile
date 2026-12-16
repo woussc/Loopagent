@@ -11,6 +11,7 @@ run-loop:
 
 audit:
 	$(PYTHON) -m pytest -q
+	$(PYTHON) -m pytest 03_auditor_skfolio/tests -q
 	$(PYTHON) orchestrator/verify_experiments.py EXPERIMENTS.jsonl
 
 stress-test:

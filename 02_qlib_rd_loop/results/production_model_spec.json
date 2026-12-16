@@ -1,0 +1,522 @@
+{
+  "schema_version": "loopagent.production_model_spec.v1",
+  "generated_at": "2026-12-16T01:18:55.439403+00:00",
+  "source_session": "session-2-qlib-rd-loop",
+  "methodology_version": "strict_purge_terminal_v2",
+  "source_evaluation_timestamp": "2026-12-16T00:31:12.838020+00:00",
+  "candidate_status": "frozen_corrected_locked_holdout_candidate",
+  "temporal_splits": {
+    "train": {
+      "start": "2015-01-01",
+      "end": "2021-12-31"
+    },
+    "validation": {
+      "start": "2022-01-01",
+      "requested_end": "2024-11-30",
+      "effective_end": "2024-11-26"
+    },
+    "locked_holdout": {
+      "start": "2024-12-01",
+      "end": "2026-12-01"
+    },
+    "label_expression": "Ref($close, -2)/Ref($close, -1) - 1",
+    "label_forward_sessions": 2,
+    "strict_purge_gap_sessions": 2,
+    "final_fit_cutoff": "2024-11-27"
+  },
+  "features": {
+    "generator": "qlib.contrib.data.handler.Alpha158",
+    "feature_count": 39,
+    "feature_names": [
+      "HIGH0",
+      "RANK5",
+      "IMIN30",
+      "SUMN20",
+      "KSFT",
+      "BETA10",
+      "BETA20",
+      "VSUMN60",
+      "STD60",
+      "IMXD20",
+      "CORR10",
+      "STD30",
+      "IMAX5",
+      "MIN20",
+      "KMID",
+      "QTLD5",
+      "MAX10",
+      "VMA20",
+      "LOW0",
+      "IMXD60",
+      "IMAX30",
+      "VSUMP10",
+      "MIN5",
+      "CNTN5",
+      "VSTD30",
+      "VSUMP60",
+      "VSTD5",
+      "IMAX20",
+      "CORR5",
+      "MA5",
+      "VWAP0",
+      "MAX20",
+      "KLEN",
+      "IMAX60",
+      "VSTD60",
+      "CNTD60",
+      "KMID2",
+      "ROC20",
+      "SUMP10"
+    ],
+    "selection": "validation permutation importance on LightGBM; positive-importance features, maximum 80",
+    "preprocessing": "per-date cross-sectional z-score; non-finite values converted to NaN then zero-filled after z-scoring",
+    "evolved_factor_names": []
+  },
+  "model_config": {
+    "ridge_alpha": 10.0,
+    "n_estimators": 600,
+    "learning_rate": 0.04,
+    "num_leaves": 64,
+    "max_depth": -1,
+    "subsample": 0.85,
+    "colsample_bytree": 0.75,
+    "reg_lambda": 8.0,
+    "min_child_samples": 80,
+    "lightgbm_weight": 0.65,
+    "early_stopping_rounds": 80,
+    "objective": "regression",
+    "random_seed": 734,
+    "ensemble": {
+      "type": "fixed_linear",
+      "ridge_weight": 0.35,
+      "lightgbm_weight": 0.65,
+      "orientation_sign": 1.0
+    }
+  },
+  "rolling_validation_protocol": {
+    "type": "annual_expanding_origin_walk_forward",
+    "refit_frequency": "first prediction date of each calendar year",
+    "label_embargo_sessions_before_prediction_cutoff": 2,
+    "lightgbm_early_stop_tail_fraction": 0.15,
+    "ridge_fit_rows": "all eligible purged history",
+    "folds": [
+      {
+        "lightgbm_train_rows": 89760,
+        "ridge_train_rows": 105660,
+        "early_stop_rows": 15900,
+        "history_end": "2021-12-29",
+        "requested_prediction_cutoff": "2022-01-03",
+        "purged_fit_cutoff": "2021-12-30",
+        "label_purge_sessions": 2,
+        "tail_start": "2020-12-10",
+        "lightgbm_best_iteration": 14,
+        "prediction_year": 2022,
+        "prediction_rows": 15060
+      },
+      {
+        "lightgbm_train_rows": 102600,
+        "ridge_train_rows": 120720,
+        "early_stop_rows": 18120,
+        "history_end": "2022-12-28",
+        "requested_prediction_cutoff": "2023-01-03",
+        "purged_fit_cutoff": "2022-12-29",
+        "label_purge_sessions": 2,
+        "tail_start": "2021-10-18",
+        "lightgbm_best_iteration": 1,
+        "prediction_year": 2023,
+        "prediction_rows": 15000
+      },
+      {
+        "lightgbm_train_rows": 115320,
+        "ridge_train_rows": 135720,
+        "early_stop_rows": 20400,
+        "history_end": "2023-12-27",
+        "requested_prediction_cutoff": "2024-01-02",
+        "purged_fit_cutoff": "2023-12-28",
+        "label_purge_sessions": 2,
+        "tail_start": "2022-08-22",
+        "lightgbm_best_iteration": 36,
+        "prediction_year": 2024,
+        "prediction_rows": 13740
+      }
+    ]
+  },
+  "final_fit": {
+    "early_stop_rows": 22440,
+    "history_end": "2024-11-26",
+    "lightgbm_best_iteration": 16,
+    "lightgbm_train_rows": 127140,
+    "ridge_train_rows": 149580,
+    "tail_start": "2023-06-05",
+    "requested_prediction_cutoff": "2024-12-01",
+    "purged_fit_cutoff": "2024-11-27",
+    "label_purge_sessions": 2
+  },
+  "lightgbm_best_iteration": 16,
+  "inference": {
+    "terminal_unlabeled_rows_retained": true,
+    "train_predictions_exported": false,
+    "prediction_columns": [
+      "ridge",
+      "lightgbm",
+      "ensemble"
+    ],
+    "primary_signal_column": "ensemble"
+  },
+  "backtest_contract": {
+    "engine": "qlib.contrib.evaluate.backtest_daily",
+    "strategy": "qlib.contrib.strategy.TopkDropoutStrategy",
+    "topk": 10,
+    "n_drop": 2,
+    "method_sell": "bottom",
+    "method_buy": "top",
+    "benchmark": "SPY",
+    "deal_price": "close",
+    "open_cost": 0.001,
+    "close_cost": 0.001,
+    "terminal_interval_end": "2026-12-02"
+  },
+  "evaluation_summary": {
+    "validation_ensemble": {
+      "rank_ic": 0.0161981930072408,
+      "ic_mean_daily": 0.0161981930072408,
+      "icir": 0.06690793291600601,
+      "icir_annualized": 1.0621305073988676,
+      "ic_days": 730,
+      "obs": 43800
+    },
+    "validation_backtest": {
+      "annualized_return_net": 0.09137058175088941,
+      "total_return_net": 0.2882464609816553,
+      "sharpe_net": 0.47960183317851235,
+      "sortino_net": 0.6818626334821292,
+      "max_drawdown_net": -0.31726897868194415,
+      "benchmark_total_return": 0.31698596477508545,
+      "mean_daily_cost": 0.0003960897938453186,
+      "total_cost": 0.2891455495070826,
+      "open_cost": 0.001,
+      "close_cost": 0.001,
+      "days": 730,
+      "positions_end": 730,
+      "requested_end": "2024-11-26",
+      "execution_end": "2024-11-26",
+      "terminal_interval_end": "2024-11-27"
+    },
+    "holdout_ensemble": {
+      "ic_days": 499,
+      "ic_mean_daily": 0.009783946546129229,
+      "icir": 0.044176971328169355,
+      "icir_annualized": 0.7012876788622014,
+      "obs": 29940,
+      "rank_ic": 0.009783946546129229
+    },
+    "holdout_backtest": {
+      "annualized_return_net": 0.12584986220470418,
+      "benchmark_total_return": 0.25484418869018555,
+      "close_cost": 0.001,
+      "days": 501,
+      "execution_end": "2026-12-01",
+      "max_drawdown_net": -0.20917448496895752,
+      "mean_daily_cost": 0.00039480657459221846,
+      "open_cost": 0.001,
+      "positions_end": 501,
+      "requested_end": "2026-12-01",
+      "sharpe_net": 0.6210519375191417,
+      "sortino_net": 0.9526752370784091,
+      "terminal_interval_end": "2026-12-02",
+      "total_cost": 0.19779809387070146,
+      "total_return_net": 0.26575046369891187
+    },
+    "degradation_assessment": {
+      "holdout_net_sharpe": 0.6210519375191417,
+      "holdout_rank_ic": 0.009783946546129229,
+      "reasons": [
+        "holdout_rank_ic<=0.02"
+      ],
+      "triggered": true,
+      "validation_net_sharpe": 0.46868109952259646
+    },
+    "validation_only_remediation": [
+      {
+        "event": "validation_remediation_iteration",
+        "session": "session-2-qlib-rd-loop",
+        "methodology_version": "strict_purge_terminal_v2",
+        "iteration": 1,
+        "name": "top30_pruning_stronger_regularization",
+        "hypothesis": "A smaller positive-importance feature set plus stronger leaf, child-sample, and L2 constraints should reduce validation overfitting.",
+        "uses_holdout_features_or_labels": false,
+        "alters_corrected_holdout_evaluation": false,
+        "walkforward_label_purge_applied": true,
+        "feature_count": 30,
+        "features": [
+          "HIGH0",
+          "RANK5",
+          "IMIN30",
+          "SUMN20",
+          "KSFT",
+          "BETA10",
+          "BETA20",
+          "VSUMN60",
+          "STD60",
+          "IMXD20",
+          "CORR10",
+          "STD30",
+          "IMAX5",
+          "MIN20",
+          "KMID",
+          "QTLD5",
+          "MAX10",
+          "VMA20",
+          "LOW0",
+          "IMXD60",
+          "IMAX30",
+          "VSUMP10",
+          "MIN5",
+          "CNTN5",
+          "VSTD30",
+          "VSUMP60",
+          "VSTD5",
+          "IMAX20",
+          "CORR5",
+          "MA5"
+        ],
+        "model_config": {
+          "ridge_alpha": 30.0,
+          "n_estimators": 500,
+          "learning_rate": 0.03,
+          "num_leaves": 24,
+          "subsample": 0.8,
+          "colsample_bytree": 0.55,
+          "reg_lambda": 32.0,
+          "min_child_samples": 160,
+          "lightgbm_weight": 0.55
+        },
+        "orientation_sign": 1.0,
+        "pre_orientation_ensemble_rank_ic": 0.01200780099177557,
+        "validation_metrics": {
+          "ridge": {
+            "rank_ic": 0.012105660206980135,
+            "ic_mean_daily": 0.012105660206980135,
+            "icir": 0.05231678715053316,
+            "icir_annualized": 0.8305032491652614,
+            "ic_days": 730,
+            "obs": 43800
+          },
+          "lightgbm": {
+            "rank_ic": 0.013252467689554761,
+            "ic_mean_daily": 0.013252467689554761,
+            "icir": 0.06241132419139797,
+            "icir_annualized": 0.9907490568280103,
+            "ic_days": 730,
+            "obs": 43800
+          },
+          "ensemble": {
+            "rank_ic": 0.01200780099177557,
+            "ic_mean_daily": 0.01200780099177557,
+            "icir": 0.05203185308646982,
+            "icir_annualized": 0.8259800611238862,
+            "ic_days": 730,
+            "obs": 43800
+          },
+          "split": "validation",
+          "backtest": {
+            "annualized_return_net": 0.11439759954119721,
+            "total_return_net": 0.36857043297149716,
+            "sharpe_net": 0.5603938782188923,
+            "sortino_net": 0.7939945644396111,
+            "max_drawdown_net": -0.33370268796970237,
+            "benchmark_total_return": 0.31698596477508545,
+            "mean_daily_cost": 0.0003996479609692006,
+            "total_cost": 0.2917430115075164,
+            "open_cost": 0.001,
+            "close_cost": 0.001,
+            "days": 730,
+            "positions_end": 730,
+            "requested_end": "2024-11-26",
+            "execution_end": "2024-11-26",
+            "terminal_interval_end": "2024-11-27"
+          }
+        },
+        "rolling_fit_log": [
+          {
+            "lightgbm_train_rows": 89760,
+            "ridge_train_rows": 105660,
+            "early_stop_rows": 15900,
+            "history_end": "2021-12-29",
+            "requested_prediction_cutoff": "2022-01-03",
+            "purged_fit_cutoff": "2021-12-30",
+            "label_purge_sessions": 2,
+            "tail_start": "2020-12-10",
+            "lightgbm_best_iteration": 1,
+            "prediction_year": 2022,
+            "prediction_rows": 15060
+          },
+          {
+            "lightgbm_train_rows": 102600,
+            "ridge_train_rows": 120720,
+            "early_stop_rows": 18120,
+            "history_end": "2022-12-28",
+            "requested_prediction_cutoff": "2023-01-03",
+            "purged_fit_cutoff": "2022-12-29",
+            "label_purge_sessions": 2,
+            "tail_start": "2021-10-18",
+            "lightgbm_best_iteration": 3,
+            "prediction_year": 2023,
+            "prediction_rows": 15000
+          },
+          {
+            "lightgbm_train_rows": 115320,
+            "ridge_train_rows": 135720,
+            "early_stop_rows": 20400,
+            "history_end": "2023-12-27",
+            "requested_prediction_cutoff": "2024-01-02",
+            "purged_fit_cutoff": "2023-12-28",
+            "label_purge_sessions": 2,
+            "tail_start": "2022-08-22",
+            "lightgbm_best_iteration": 100,
+            "prediction_year": 2024,
+            "prediction_rows": 13740
+          }
+        ]
+      },
+      {
+        "event": "validation_remediation_iteration",
+        "session": "session-2-qlib-rd-loop",
+        "methodology_version": "strict_purge_terminal_v2",
+        "iteration": 2,
+        "name": "top20_pruning_conservative_balanced_ensemble",
+        "hypothesis": "A still smaller feature set with a balanced Ridge/LightGBM ensemble should reduce variance from nonlinear interaction chasing.",
+        "uses_holdout_features_or_labels": false,
+        "alters_corrected_holdout_evaluation": false,
+        "walkforward_label_purge_applied": true,
+        "feature_count": 20,
+        "features": [
+          "HIGH0",
+          "RANK5",
+          "IMIN30",
+          "SUMN20",
+          "KSFT",
+          "BETA10",
+          "BETA20",
+          "VSUMN60",
+          "STD60",
+          "IMXD20",
+          "CORR10",
+          "STD30",
+          "IMAX5",
+          "MIN20",
+          "KMID",
+          "QTLD5",
+          "MAX10",
+          "VMA20",
+          "LOW0",
+          "IMXD60"
+        ],
+        "model_config": {
+          "ridge_alpha": 100.0,
+          "n_estimators": 400,
+          "learning_rate": 0.025,
+          "num_leaves": 12,
+          "subsample": 0.75,
+          "colsample_bytree": 0.45,
+          "reg_lambda": 80.0,
+          "min_child_samples": 300,
+          "lightgbm_weight": 0.5
+        },
+        "orientation_sign": 1.0,
+        "pre_orientation_ensemble_rank_ic": 0.014240315659738668,
+        "validation_metrics": {
+          "ridge": {
+            "rank_ic": 0.01200537156839763,
+            "ic_mean_daily": 0.01200537156839763,
+            "icir": 0.051798079815664165,
+            "icir_annualized": 0.8222690254975307,
+            "ic_days": 730,
+            "obs": 43800
+          },
+          "lightgbm": {
+            "rank_ic": 0.01960721890906597,
+            "ic_mean_daily": 0.01960721890906597,
+            "icir": 0.07920338358539844,
+            "icir_annualized": 1.2573147357709176,
+            "ic_days": 730,
+            "obs": 43800
+          },
+          "ensemble": {
+            "rank_ic": 0.014240315659738668,
+            "ic_mean_daily": 0.014240315659738668,
+            "icir": 0.05996078556270351,
+            "icir_annualized": 0.9518479620899136,
+            "ic_days": 730,
+            "obs": 43800
+          },
+          "split": "validation",
+          "backtest": {
+            "annualized_return_net": 0.12994677834195167,
+            "total_return_net": 0.4246222661082075,
+            "sharpe_net": 0.6148453977270494,
+            "sortino_net": 0.9018112267807196,
+            "max_drawdown_net": -0.3077212125657979,
+            "benchmark_total_return": 0.31698596477508545,
+            "mean_daily_cost": 0.0003997632101031571,
+            "total_cost": 0.2918271433753047,
+            "open_cost": 0.001,
+            "close_cost": 0.001,
+            "days": 730,
+            "positions_end": 730,
+            "requested_end": "2024-11-26",
+            "execution_end": "2024-11-26",
+            "terminal_interval_end": "2024-11-27"
+          }
+        },
+        "rolling_fit_log": [
+          {
+            "lightgbm_train_rows": 89760,
+            "ridge_train_rows": 105660,
+            "early_stop_rows": 15900,
+            "history_end": "2021-12-29",
+            "requested_prediction_cutoff": "2022-01-03",
+            "purged_fit_cutoff": "2021-12-30",
+            "label_purge_sessions": 2,
+            "tail_start": "2020-12-10",
+            "lightgbm_best_iteration": 13,
+            "prediction_year": 2022,
+            "prediction_rows": 15060
+          },
+          {
+            "lightgbm_train_rows": 102600,
+            "ridge_train_rows": 120720,
+            "early_stop_rows": 18120,
+            "history_end": "2022-12-28",
+            "requested_prediction_cutoff": "2023-01-03",
+            "purged_fit_cutoff": "2022-12-29",
+            "label_purge_sessions": 2,
+            "tail_start": "2021-10-18",
+            "lightgbm_best_iteration": 4,
+            "prediction_year": 2023,
+            "prediction_rows": 15000
+          },
+          {
+            "lightgbm_train_rows": 115320,
+            "ridge_train_rows": 135720,
+            "early_stop_rows": 20400,
+            "history_end": "2023-12-27",
+            "requested_prediction_cutoff": "2024-01-02",
+            "purged_fit_cutoff": "2023-12-28",
+            "label_purge_sessions": 2,
+            "tail_start": "2022-08-22",
+            "lightgbm_best_iteration": 43,
+            "prediction_year": 2024,
+            "prediction_rows": 13740
+          }
+        ]
+      }
+    ]
+  },
+  "artifacts": {
+    "signals_path": "02_qlib_rd_loop/results/ml_signals_v2.parquet",
+    "signals_sha256": "4246808ba40cdca0175ceac8b0f9afb901e5696cb3367cb3108ebf5e9e51cfa7",
+    "leaderboard_path": "02_qlib_rd_loop/results/factors_leaderboard.json",
+    "experiments_path": "EXPERIMENTS.jsonl"
+  }
+}

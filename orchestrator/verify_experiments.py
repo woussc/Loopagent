@@ -21,7 +21,7 @@ VECTOR_TRIAL_KEYS = {
     "failure_reason",
     "params",
 }
-EVENT_KEYS = {"experiment_id", "timestamp", "event"}
+VECTOR_MARKERS = {"IS_Sharpe", "Val_Sharpe", "N_trials_cumulative", "keep_or_discard"}
 
 
 def verify(path: Path) -> dict:
@@ -37,11 +37,16 @@ def verify(path: Path) -> dict:
         except json.JSONDecodeError as exc:
             errors.append(f"line {lineno}: invalid JSON: {exc}")
             continue
-        if "event" in row and "metrics" not in row:
-            required = EVENT_KEYS if row.get("event") != "round_status" else {"timestamp", "event", "round", "status"}
-            missing = sorted(required - set(row))
-        elif row.get("module") == "04_nautilus_exec":
+        if row.get("module") == "04_nautilus_exec":
             missing = sorted(REQUIRED_KEYS - set(row))
+        elif row.get("event") == "round_status":
+            missing = sorted({"timestamp", "event", "round", "status"} - set(row))
+        elif "event" in row:
+            # Qlib/RD and audit events are heterogeneous records and do not use
+            # the execution/vector trial schema. They still require a timestamp.
+            missing = [] if ("timestamp" in row or "timestamp_utc" in row) else ["timestamp"]
+        elif VECTOR_MARKERS & set(row):
+            missing = sorted(VECTOR_TRIAL_KEYS - set(row))
         else:
             missing = sorted(VECTOR_TRIAL_KEYS - set(row))
         if missing:
@@ -51,7 +56,7 @@ def verify(path: Path) -> dict:
         rows.append(row)
     if not rows:
         errors.append("no experiment rows")
-    ids = [r.get("experiment_id") for r in rows]
+    ids = [r["experiment_id"] for r in rows if r.get("experiment_id")]
     if len(ids) != len(set(ids)):
         errors.append("duplicate experiment_id values")
     return {"rows": len(rows), "errors": errors, "ok": not errors}

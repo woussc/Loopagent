@@ -31,6 +31,16 @@ def test_experiment_verifier_rejects_bad_jsonl(tmp_path):
     assert verify_mod.verify(path)["ok"] is False
 
 
+def test_experiment_verifier_accepts_heterogeneous_research_events(tmp_path):
+    path = tmp_path / "EXPERIMENTS.jsonl"
+    rows = [
+        {"event": "alpha158_baseline", "timestamp": "2026-01-01T00:00:00+00:00", "validation_metrics": {}},
+        {"event": "factor_trial", "timestamp": "2026-01-01T00:01:00+00:00", "metrics": {"rank_ic": 0.01}},
+    ]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    assert verify_mod.verify(path)["ok"] is True
+
+
 def test_legacy_devin_dry_run(capsys):
     code = orch.main(["--root", str(Path.cwd())])
     out = json.loads(capsys.readouterr().out)

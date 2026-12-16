@@ -1,0 +1,71 @@
+[
+  {
+    "query": "cross-sectional stock return factors volume price",
+    "status": "ok",
+    "results": [
+      {
+        "title": "Machine learning approach to stock price crash risk",
+        "url": "http://arxiv.org/abs/2505.16287v1",
+        "published": "2025-05-22T06:33:35Z"
+      },
+      {
+        "title": "Cross-sectional Stock Price Prediction using Deep Learning for Actual Investment Management",
+        "url": "http://arxiv.org/abs/2002.06975v1",
+        "published": "2020-02-17T14:28:42Z"
+      },
+      {
+        "title": "Contextual Quantum Neural Networks for Stock Price Prediction",
+        "url": "http://arxiv.org/abs/2503.01884v2",
+        "published": "2025-02-26T22:39:23Z"
+      }
+    ]
+  },
+  {
+    "query": "realized skewness asset pricing returns",
+    "status": "ok",
+    "results": [
+      {
+        "title": "The Process of price formation and the skewness of asset returns",
+        "url": "http://arxiv.org/abs/physics/0603012v1",
+        "published": "2006-03-02T10:07:02Z"
+      },
+      {
+        "title": "Ethereum as a Relative Asset-Pricing Problem Across Numeraires: Baseline Evidence from Triangular Pricing Consistency",
+        "url": "http://arxiv.org/abs/2611.27989v1",
+        "published": "2026-06-03T18:57:16Z"
+      },
+      {
+        "title": "Housing risk and return: Evidence from a housing asset-pricing model",
+        "url": "http://arxiv.org/abs/1103.5971v1",
+        "published": "2011-03-30T15:55:56Z"
+      }
+    ]
+  },
+  {
+    "query": "Amihud illiquidity momentum reversal",
+    "status": "unavailable",
+    "results": [],
+    "error": "The read operation timed out"
+  },
+  {
+    "query": "overnight intraday returns stock market",
+    "status": "ok",
+    "results": [
+      {
+        "title": "Strikingly Suspicious Overnight and Intraday Returns",
+        "url": "http://arxiv.org/abs/2010.01727v1",
+        "published": "2020-10-05T00:29:55Z"
+      },
+      {
+        "title": "Does Overnight News Explain Overnight Returns?",
+        "url": "http://arxiv.org/abs/2507.04481v1",
+        "published": "2025-07-06T17:37:50Z"
+      },
+      {
+        "title": "World stock market: more sizeable trend reversal likely in February/March 2010",
+        "url": "http://arxiv.org/abs/0909.0418v3",
+        "published": "2009-09-02T13:25:57Z"
+      }
+    ]
+  }
+]
