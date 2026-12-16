@@ -401,8 +401,9 @@ def propose_structural_candidate(trial_index: int, prior_rows: list[dict] | None
     ]
 
     template_names = list(STRUCTURAL_ARCHETYPES)
-    if len(active_rows) < len(template_names):
-        structure = template_names[len(active_rows)]
+    explored_structures = {str(r.get("structure")) for r in active_rows}
+    if len(explored_structures) < len(template_names):
+        structure = next(name for name in template_names if name not in explored_structures)
         params = mutate_structural_params(STRUCTURAL_ARCHETYPES[structure]["params"], structure, rng, n_mutations=2)
         hypothesis = f"explore structural template: {STRUCTURAL_ARCHETYPES[structure]['label']}"
     elif active_kept and float(rng.random()) < 0.75:
