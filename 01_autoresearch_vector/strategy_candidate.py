@@ -12,22 +12,22 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'exploit best trial v1-trial-030: mutate max_weight 0.18125440023681755→0.12195914490154829, top_n 6→7, w_avwap 0.8700593072658516→0.8629050301381801'
+HYPOTHESIS = 'exploit best trial v1-trial-030: mutate max_gross 0.9703416771282753→1.0, regime_window 169→220, w_avwap 0.8700593072658516→1.072990729387367'
 PARAMS = {'carry_lookback': 141,
- 'max_gross': 0.9703416771282753,
- 'max_weight': 0.12195914490154829,
+ 'max_gross': 1.0,
+ 'max_weight': 0.18125440023681755,
  'min_score': -0.05436261304708333,
  'mom_lookback': 86,
  'regime_strength': 0.65,
  'regime_vol_cap': 0.38602752226808057,
- 'regime_window': 169,
+ 'regime_window': 220,
  'rev_lookback': 4,
  'smooth_span': 5,
- 'top_n': 7,
+ 'top_n': 6,
  'trend_window': 95,
  'vol_target': 0.12,
  'vol_window': 56,
- 'w_avwap': 0.8629050301381801,
+ 'w_avwap': 1.072990729387367,
  'w_carry': 0.032760203269618864,
  'w_momentum': 0.3412918886175622,
  'w_reversal': 0.0,
