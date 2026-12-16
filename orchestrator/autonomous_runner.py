@@ -7,7 +7,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import urllib.request
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -35,6 +34,7 @@ strategy_adapter = import_module("04_nautilus_exec.strategy_adapter")
 TARGET_REL = Path("01_autoresearch_vector/strategy_candidate.py")
 START_MARKER = "# EVOLVE-BLOCK:START"
 END_MARKER = "# EVOLVE-BLOCK:END"
+EVIDENCE_BRANCH = "auto-loop/evidence"
 PROVIDERS = {"gemini", "openai", "anthropic", "openrouter", "ollama", "rule_based"}
 
 RULE_BASED_MUTATIONS = [
@@ -151,7 +151,7 @@ def render_block(params: Mapping[str, float | int]) -> str:
 
 def rule_based_params(current: Mapping[str, float | int], n_trials: int) -> dict[str, float | int]:
     mutation_index = int(current.get("mutation_index", 0)) + 1
-    template = RULE_BASED_MUTATIONS[(n_trials + mutation_index) % len(RULE_BASED_MUTATIONS)]
+    template = RULE_BASED_MUTATIONS[n_trials % len(RULE_BASED_MUTATIONS)]
     return {**template, "mutation_index": mutation_index}
 
 
@@ -306,19 +306,15 @@ def candidate_spec(params: Mapping[str, float | int]):
     )
 
 
-def evaluate_candidate(params: Mapping[str, float | int], rows: int, seed: int, dead_bands: tuple[float, ...]) -> dict[str, Any]:
-    spec = candidate_spec(params)
-    with tempfile.TemporaryDirectory(prefix="loopagent_eval_") as tmp:
-        eval_root = Path(tmp)
-        (eval_root / "04_nautilus_exec").mkdir(parents=True)
-        return execution_verifier.run_stress_matrix(
-            eval_root,
-            rows=rows,
-            seed=seed,
-            dead_bands=dead_bands,
-            write_artifacts=True,
-            strategy_spec=spec,
-        )
+def evaluate_candidate(root: Path, params: Mapping[str, float | int], rows: int, seed: int, dead_bands: tuple[float, ...]) -> dict[str, Any]:
+    return execution_verifier.run_stress_matrix(
+        root,
+        rows=rows,
+        seed=seed,
+        dead_bands=dead_bands,
+        write_artifacts=True,
+        strategy_spec=candidate_spec(params),
+    )
 
 
 def report_gate_metrics(report: dict[str, Any]) -> dict[str, Any]:
@@ -359,6 +355,93 @@ def git_clean(root: Path) -> bool:
     tracked = git(root, "diff", "--quiet", check=False).returncode == 0
     staged = git(root, "diff", "--cached", "--quiet", check=False).returncode == 0
     return tracked and staged
+
+
+def git_output(root: Path, *args: str) -> str | None:
+    proc = subprocess.run(["git", *args], cwd=root, text=True, capture_output=True)
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def git_ref_exists(root: Path, ref: str) -> bool:
+    proc = subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=root, capture_output=True)
+    return proc.returncode == 0
+
+
+def git_is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
+    proc = subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, descendant], cwd=root, capture_output=True)
+    return proc.returncode == 0
+
+
+def fetch_evidence_ref(root: Path) -> str | None:
+    git(root, "fetch", "origin", f"+{EVIDENCE_BRANCH}:refs/remotes/origin/{EVIDENCE_BRANCH}", check=False)
+    if git_ref_exists(root, EVIDENCE_BRANCH):
+        return EVIDENCE_BRANCH
+    remote = f"origin/{EVIDENCE_BRANCH}"
+    if git_ref_exists(root, remote):
+        return remote
+    return None
+
+
+def experiment_rows_in_text(text: str) -> int:
+    count = 0
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row.get("metrics"), dict):
+            count += 1
+    return count
+
+
+def metrics_from_report(report: Mapping[str, Any]) -> dict[str, float | bool]:
+    summary = report.get("summary", {})
+    two_tick_best = report.get("stress_cases", {}).get(TWO_TICK_CASE, {}).get("best", {})
+    return {
+        "sharpe": float(summary.get("best_sharpe", 0.0) or 0.0),
+        "pbo": float(summary.get("pbo", 1.0) if summary.get("pbo") is not None else 1.0),
+        "dsr": float(summary.get("dsr", two_tick_best.get("dsr", 0.0)) or 0.0),
+        "two_tick_stress_pass": two_tick_stress_pass(report),
+    }
+
+
+def hard_stop_status(metrics: Mapping[str, Any], n_trials: int) -> dict[str, Any]:
+    dsr = float(metrics.get("dsr", 0.0) or 0.0)
+    pbo = float(metrics.get("pbo", 1.0) if metrics.get("pbo") is not None else 1.0)
+    stress_pass = bool(metrics.get("two_tick_stress_pass", False))
+    all_gates_passed = dsr >= DSR_MIN and pbo <= PBO_GATE_MAX and stress_pass
+    max_trials_exceeded = n_trials > MAX_TRIALS_WITHOUT_PASS and not all_gates_passed
+    stop_reason = "all_gates_passed" if all_gates_passed else "max_trials_exceeded" if max_trials_exceeded else None
+    return {
+        "n_trials": n_trials,
+        "max_trials_without_pass": MAX_TRIALS_WITHOUT_PASS,
+        "dsr": dsr,
+        "dsr_min": DSR_MIN,
+        "pbo_gate_max": PBO_GATE_MAX,
+        "two_tick_stress_pass": stress_pass,
+        "all_gates_passed": all_gates_passed,
+        "max_trials_exceeded": max_trials_exceeded,
+        "stop_spawning": stop_reason is not None,
+        "stop_reason": stop_reason,
+    }
+
+
+def evidence_state(root: Path, ref: str | None) -> dict[str, Any] | None:
+    if not ref:
+        return None
+    ledger_text = git_output(root, "show", f"{ref}:EXPERIMENTS.jsonl")
+    if ledger_text is None:
+        return None
+    report_text = git_output(root, "show", f"{ref}:04_nautilus_exec/execution_stress_report.json")
+    metrics: dict[str, float | bool] = {"sharpe": 0.0, "pbo": 1.0, "dsr": 0.0, "two_tick_stress_pass": False}
+    if report_text is not None:
+        try:
+            metrics = metrics_from_report(json.loads(report_text))
+        except json.JSONDecodeError:
+            pass
+    return {"ref": ref, "metrics": metrics, "n_trials": experiment_rows_in_text(ledger_text)}
 
 
 def restore_git_branch(root: Path, branch: str, commit: str) -> None:
@@ -402,6 +485,16 @@ def snapshot_files(root: Path, paths: list[Path]) -> dict[Path, bytes | None]:
         path = root / rel
         snapshot[rel] = path.read_bytes() if path.exists() else None
     return snapshot
+
+
+def restore_snapshot_paths(root: Path, snapshot: Mapping[Path, bytes | None], paths: list[Path]) -> None:
+    for rel in paths:
+        path = root / rel
+        content = snapshot.get(rel)
+        if content is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(content)
 
 
 def restore_snapshot(root: Path, snapshot: Mapping[Path, bytes | None], extra_files: list[Path]) -> None:
@@ -472,6 +565,11 @@ def run_once(
         raise ValueError(f"LLM_PROVIDER must be one of {sorted(PROVIDERS)}")
     metrics = load_metrics(root)
     gate_status = evaluate_hard_stop(root, metrics)
+    evidence_ref = fetch_evidence_ref(root) if execute else None
+    evidence = evidence_state(root, evidence_ref)
+    if evidence and int(evidence["n_trials"]) >= int(gate_status["n_trials"]):
+        metrics = evidence["metrics"]
+        gate_status = hard_stop_status(metrics, int(evidence["n_trials"]))
     if gate_status["stop_spawning"]:
         return {"action": "skipped", "reason": gate_status["stop_reason"], "status": gate_status}
     if not paper_only_verified(root):
@@ -502,10 +600,11 @@ def run_once(
         "run_id": run_id,
         "branch": branch,
         "mutation_index": proposal.params["mutation_index"],
+        "evidence_ref": evidence_ref,
     }
 
     audit_dir = root / "04_nautilus_exec/artifacts/risk_audits"
-    preexisting_audits = set(audit_dir.glob("*.jsonl")) if audit_dir.exists() else set()
+    preexisting_audits: set[Path] = set()
     watched = [
         TARGET_REL,
         Path("EXPERIMENTS.jsonl"),
@@ -513,11 +612,16 @@ def run_once(
         Path("04_nautilus_exec/execution_stress_report.json"),
         Path("04_nautilus_exec/REPORT.md"),
     ]
-    snapshot = snapshot_files(root, watched)
+    snapshot: dict[Path, bytes | None] = {}
     branch_created = False
     try:
-        git(root, "switch", "-c", branch)
+        branch_base = original_commit
+        if evidence_ref and not git_is_ancestor(root, evidence_ref, "HEAD"):
+            branch_base = evidence_ref
+        git(root, "switch", "-c", branch, branch_base)
         branch_created = True
+        preexisting_audits = set(audit_dir.glob("*.jsonl")) if audit_dir.exists() else set()
+        snapshot = snapshot_files(root, watched)
         target.write_text(replace_block(original_text, proposal.block), encoding="utf-8")
 
         leakage = run_command([sys.executable, "-m", "pytest", "-q", "tests/test_no_leakage.py"], root, timeout=180)
@@ -527,29 +631,19 @@ def run_once(
             result["discard_reason"] = "hostile_audit_failed"
             return result
 
-        candidate_report = evaluate_candidate(proposal.params, rows=rows, seed=seed, dead_bands=dead_bands)
         baseline_path = root / "04_nautilus_exec/execution_stress_report.json"
         baseline_report = json.loads(baseline_path.read_text(encoding="utf-8")) if baseline_path.exists() else {}
         result["baseline_metrics"] = report_gate_metrics(baseline_report)
+
+        candidate_report = evaluate_candidate(root, proposal.params, rows=rows, seed=seed, dead_bands=dead_bands)
         result["candidate_metrics"] = report_gate_metrics(candidate_report)
         improved = candidate_improved(baseline_report, candidate_report)
         result["improved"] = improved
-        if not improved:
+        if improved:
+            result["action"] = "winner"
+        else:
             result["action"] = "discarded"
             result["discard_reason"] = "candidate_not_improved"
-            return result
-
-        spec = candidate_spec(proposal.params)
-        final_report = execution_verifier.run_stress_matrix(
-            root,
-            rows=rows,
-            seed=seed,
-            dead_bands=dead_bands,
-            write_artifacts=True,
-            strategy_spec=spec,
-        )
-        result["candidate_metrics"] = report_gate_metrics(final_report)
-        result["action"] = "winner"
         update_state(root, result)
 
         ledger = run_command([sys.executable, "orchestrator/verify_experiments.py", "EXPERIMENTS.jsonl"], root, timeout=60)
@@ -566,19 +660,36 @@ def run_once(
             result["discard_reason"] = "full_tests_failed"
             return result
 
-        git(root, "add", str(TARGET_REL), "EXPERIMENTS.jsonl", "STATE.md", "04_nautilus_exec/execution_stress_report.json", "04_nautilus_exec/REPORT.md", "04_nautilus_exec/artifacts/risk_audits")
-        git(root, "commit", "-m", f"Auto-loop candidate {run_id}")
-        result["commit"] = git(root, "rev-parse", "HEAD").stdout.strip()
+        candidate_paths = [TARGET_REL, Path("04_nautilus_exec/execution_stress_report.json"), Path("04_nautilus_exec/REPORT.md")]
+        candidate_contents = {rel: (root / rel).read_bytes() for rel in candidate_paths}
+        restore_snapshot_paths(root, snapshot, candidate_paths)
+
+        git(root, "add", "EXPERIMENTS.jsonl", "STATE.md", "04_nautilus_exec/artifacts/risk_audits")
+        git(root, "commit", "-m", f"Record auto-loop evidence {run_id}")
+        evidence_commit = git(root, "rev-parse", "HEAD").stdout.strip()
+        result["evidence_commit"] = evidence_commit
+        result["commit"] = evidence_commit
+        result["evidence_committed"] = True
+        git(root, "branch", "-f", EVIDENCE_BRANCH, "HEAD")
+        if push:
+            git(root, "push", "origin", f"HEAD:refs/heads/{EVIDENCE_BRANCH}")
+
+        if improved:
+            for rel, content in candidate_contents.items():
+                (root / rel).write_bytes(content)
+            git(root, "add", str(TARGET_REL), "04_nautilus_exec/execution_stress_report.json", "04_nautilus_exec/REPORT.md")
+            git(root, "commit", "-m", f"Auto-loop candidate {run_id}")
+            result["commit"] = git(root, "rev-parse", "HEAD").stdout.strip()
+
         if push:
             git(root, "push", "-u", "origin", branch)
             result["pushed"] = True
-        if create_pr:
+        if create_pr and improved:
             result["pr_url"] = open_pr(root, branch, result)
-            if os.environ.get("ENABLE_AUTO_MERGE") == "true":
+            if os.environ.get("ENABLE_AUTO_MERGE") == "true" and os.environ.get("GITHUB_ACTIONS") == "true":
                 result["merged_pr"] = merge_pr(root, str(result["pr_url"]), str(result["commit"]))
         return result
     finally:
-        final_action = str(result.get("action", "discarded"))
         committed = "commit" in result
         if not committed:
             current_audits = set(audit_dir.glob("*.jsonl")) if audit_dir.exists() else set()
@@ -593,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run one Devin-free autonomous Loopagent mutation/evaluation cycle.")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--execute", action="store_true", help="Mutate/evaluate; default only prints the proposed mutation.")
-    parser.add_argument("--push", action="store_true", help="Push a winning auto-loop branch.")
+    parser.add_argument("--push", action="store_true", help="Push the auto-loop evidence/candidate branch.")
     parser.add_argument("--open-pr", action="store_true", help="Open a PR for a pushed winning branch with gh.")
     parser.add_argument("--rows", type=int, default=120)
     parser.add_argument("--seed", type=int, default=734)

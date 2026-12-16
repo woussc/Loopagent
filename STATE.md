@@ -37,8 +37,8 @@ Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, and a positive finit
 
 ## Operational status
 
-- `pytest`: 37 tests passed locally after the Devin-free orchestrator refactor; `EXPERIMENTS.jsonl` verification is OK with 19 rows.
-- Runner smoke verification: `rule_based` dry-run succeeded; an execute-mode loser cycle and a forced winner commit cycle were validated in disposable git copies.
+- `pytest`: 39 tests passed locally after the Devin-free orchestrator refactor; `EXPERIMENTS.jsonl` verification is OK with 19 rows.
+- Runner smoke verification: `rule_based` dry-run succeeded; two consecutive execute-mode loser cycles accumulated evidence trials through `auto-loop/evidence`, and a forced winner produced separate evidence/candidate commits in disposable git copies.
 - `EXPERIMENTS.jsonl`: 18 execution iterations recorded across two append-only stress-matrix runs.
 - Risk audit JSONL files: persisted under `04_nautilus_exec/artifacts/risk_audits/`.
 - Canonical orchestration: `orchestrator/autonomous_runner.py`, running in GitHub Actions on `ubuntu-latest` or locally with `LLM_PROVIDER` set to `gemini`, `openai`, `anthropic`, `openrouter`, `ollama`, or zero-cost `rule_based`.

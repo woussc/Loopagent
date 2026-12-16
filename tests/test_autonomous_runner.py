@@ -14,12 +14,26 @@ def test_evolve_block_roundtrip():
     assert runner.validate_params(runner.parse_constant_block(runner.extract_block(updated))) == params
 
 
-def test_rule_based_dry_run_is_zero_cost():
+def test_rule_based_dry_run_is_zero_cost(monkeypatch):
+    monkeypatch.setattr(
+        runner,
+        "evaluate_hard_stop",
+        lambda root, metrics: {"stop_spawning": False, "stop_reason": None, "n_trials": 18},
+    )
     result = runner.run_once(Path.cwd(), execute=False, rows=30, provider="rule_based")
     assert result["action"] == "dry_run"
     assert result["provider"] == "rule_based"
     assert result["proposal_source"] == "rule_based"
     assert 5 <= result["params"]["lookback"] <= 60
+
+
+def test_rule_based_candidate_rotates_as_trials_accumulate():
+    current = {"mutation_index": 1}
+    first = runner.rule_based_params(current, 18)
+    second = runner.rule_based_params(current, 27)
+    comparable_first = {k: v for k, v in first.items() if k != "mutation_index"}
+    comparable_second = {k: v for k, v in second.items() if k != "mutation_index"}
+    assert comparable_first != comparable_second
 
 
 def test_missing_llm_key_falls_back_to_rule_based(monkeypatch):
@@ -53,6 +67,14 @@ def test_candidate_improvement_requires_matching_stress_pass():
     }
     assert runner.candidate_improved(baseline, better_but_stress_fail) is False
     assert runner.candidate_improved(baseline, stress_pass) is True
+
+
+def test_evidence_trial_count_and_cap_use_metric_rows():
+    text = '{"metrics":{"event_sharpe":1}}\n{"event":"round_status"}\n{"metrics":{"event_sharpe":0}}\n'
+    assert runner.experiment_rows_in_text(text) == 2
+    status = runner.hard_stop_status({"dsr": 0.0, "pbo": 1.0, "two_tick_stress_pass": False}, 501)
+    assert status["stop_spawning"] is True
+    assert status["stop_reason"] == "max_trials_exceeded"
 
 
 def test_runner_stops_before_mutation_when_hard_stop_is_active(monkeypatch):
