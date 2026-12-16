@@ -294,6 +294,11 @@ def run_stress_matrix(
                     "params": {
                         "strategy": spec.name,
                         "strategy_source": spec.source,
+                        "lookback": spec.lookback,
+                        "volatility_lookback": spec.volatility_lookback,
+                        "target_volatility": spec.target_volatility,
+                        "max_weight": spec.max_weight,
+                        "base_dead_band": spec.dead_band,
                         "dead_band": dead_band,
                         "slippage_ticks": case.slippage_ticks,
                         "fee_multiplier": case.fee_multiplier,
