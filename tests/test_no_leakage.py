@@ -31,9 +31,9 @@ def test_experiment_ledger_no_leakage_flags_and_schema():
     assert path.exists(), "run execution verifier before committing"
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     assert rows
-    for row in rows:
-        if "event" in row and "no_leakage_checks" not in row:
-            continue
+    exec_rows = [row for row in rows if row.get("module") == "04_nautilus_exec"]
+    assert len(exec_rows) >= 18
+    for row in exec_rows:
         checks = row["no_leakage_checks"]
         assert checks["vectorized_weights_shifted_to_next_close_entry"] is True
         assert checks["decision_uses_current_and_prior_closes_only"] is True

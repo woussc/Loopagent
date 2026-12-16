@@ -2,17 +2,41 @@
 
 Loopagent is a controlled-autonomy quantitative research loop: deterministic market data, vectorized research, hostile audit checks, a NautilusTrader execution verifier, risk guardrails, and a provider-agnostic autonomous mutation runner. It runs without Devin in GitHub Actions, locally, or in Docker.
 
+> Repository integration note: the vector-research loop, hostile skfolio auditor, and Nautilus execution verifier were built in concurrent sessions and are now integrated. The auditor artifact `03_auditor_skfolio/results/approved_strategies.json` currently has an empty `approved_strategies` array, so the execution adapter uses its verified fallback strategy.
+
 ## Architecture
 
 | Module | Purpose |
 |---|---|
 | `01_data/` | Deterministic OHLCV generation/loading and schema validation. |
-| `01_autoresearch_vector/` | Bounded `EVOLVE-BLOCK` parameter candidate mutated by the autonomous runner. |
+| `01_autoresearch_vector/` | Frozen vectorbt/quantstats evaluator, data loader, low-degree structural mutation loop, and evidence-linked vector strategy candidate. |
 | `02_research/` | Vectorized no-lookahead reference backtest; weights are shifted one bar. |
 | `03_auditor_skfolio/` | Hostile statistical auditor: leakage red-team, exact-trial DSR/CPCV-PBO gates, random-null benchmark, skfolio allocator stress loop, and approved-strategy verdict artifacts. |
 | `04_nautilus_exec/` | NautilusTrader v2 event-driven catalog, strategy adapter, friction stress verifier, and controlled-autonomy risk guardrails. |
 | `.github/workflows/loop_watchdog.yml` | Push/PR verification plus weekly/manual autonomous loop on `ubuntu-latest`; no `DEVIN_API_KEY` is required. |
 | `orchestrator/` | Provider-agnostic autonomous runner, experiment ledger verification, artifact cleanup, health summary, hard-stop gates, and optional legacy Devin script. |
+
+## Session topology
+
+1. `01_autoresearch_vector/` — upstream research and signal generation.
+2. `02_qlib_rd_loop/` — Qlib binary-data construction, machine-learning research iterations, factor evolution, and experiment logging.
+3. `03_auditor_skfolio/` — hostile statistical auditing, leakage red-teaming, overfit gates, and portfolio/tail-risk allocation.
+4. `04_nautilus_exec/` — event-driven execution verification and paper-only risk guardrails.
+
+The auditor is intentionally independent from upstream generation code. It discovers upstream artifacts when present and otherwise runs a deterministic public-ETF harness so validation is executable end to end.
+
+## Standalone autoresearch vector loop
+
+`01_autoresearch_vector` is headless and does not require Devin. From the repository root on Linux, macOS, or Windows:
+
+```bash
+python -m pip install -r requirements.txt
+python -m 01_autoresearch_vector.run_loop --iterations 10 --llm-provider none
+```
+
+`--iterations` means additional trials. `--llm-provider` accepts `gemini`, `openai`, `anthropic`, `ollama`, or `none`; `none` is the fully programmatic OpenEvolve-style mutation mode and needs no model credential. Hosted providers only choose among audited low-degree structural templates. Optional model overrides are `LOOPAGENT_GEMINI_MODEL`, `LOOPAGENT_OPENAI_MODEL`, `LOOPAGENT_ANTHROPIC_MODEL`, `LOOPAGENT_OLLAMA_MODEL`, and `LOOPAGENT_OLLAMA_URL`.
+
+The vector locked holdout is never run during normal iteration. Passing `--finalize` is the explicit one-time round-finalization control and consumes that round's locked-holdout evaluation. Round 2 evidence is frozen; no round-v3 holdout evidence exists.
 
 ## Exact dependency pin
 
@@ -144,7 +168,7 @@ Each run prints a JSON outcome: `skipped`, `discarded`, or `winner`. Winners upd
 
 ## Autonomous-runner safety contract
 
-The runner reads `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md` before proposing a mutation. It accepts only numeric constant assignments inside `EVOLVE-BLOCK` in `01_autoresearch_vector/strategy_candidate.py`; arbitrary LLM-generated executable code is rejected by AST validation.
+The runner reads `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md` before proposing a mutation. It accepts only numeric constant assignments inside `EVOLVE-BLOCK` in `04_nautilus_exec/strategy_candidate.py`; arbitrary LLM-generated executable code is rejected by AST validation.
 
 Automatic iteration stops before mutation when either hard stop is reached:
 

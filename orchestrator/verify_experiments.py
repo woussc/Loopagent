@@ -6,6 +6,22 @@ import sys
 from pathlib import Path
 
 REQUIRED_KEYS = {"experiment_id", "module", "timestamp_utc", "case", "iteration", "params", "metrics", "no_leakage_checks"}
+VECTOR_TRIAL_KEYS = {
+    "experiment_id",
+    "timestamp",
+    "session",
+    "branch",
+    "hypothesis",
+    "N_trials_cumulative",
+    "IS_Sharpe",
+    "Val_Sharpe",
+    "MaxDD",
+    "turnover",
+    "keep_or_discard",
+    "failure_reason",
+    "params",
+}
+EVENT_KEYS = {"experiment_id", "timestamp", "event"}
 
 
 def verify(path: Path) -> dict:
@@ -22,12 +38,15 @@ def verify(path: Path) -> dict:
             errors.append(f"line {lineno}: invalid JSON: {exc}")
             continue
         if "event" in row and "metrics" not in row:
-            missing = sorted({"experiment_id", "timestamp"} - set(row))
-        else:
+            required = EVENT_KEYS if row.get("event") != "round_status" else {"timestamp", "event", "round", "status"}
+            missing = sorted(required - set(row))
+        elif row.get("module") == "04_nautilus_exec":
             missing = sorted(REQUIRED_KEYS - set(row))
+        else:
+            missing = sorted(VECTOR_TRIAL_KEYS - set(row))
         if missing:
             errors.append(f"line {lineno}: missing keys {missing}")
-        if "event" not in row and not isinstance(row.get("metrics"), dict):
+        if row.get("module") == "04_nautilus_exec" and not isinstance(row.get("metrics"), dict):
             errors.append(f"line {lineno}: metrics is not an object")
         rows.append(row)
     if not rows:

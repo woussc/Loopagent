@@ -6,7 +6,7 @@ runner = importlib.import_module("orchestrator.autonomous_runner")
 
 
 def test_evolve_block_roundtrip():
-    text = Path("01_autoresearch_vector/strategy_candidate.py").read_text(encoding="utf-8")
+    text = (Path.cwd() / runner.TARGET_REL).read_text(encoding="utf-8")
     block = runner.extract_block(text)
     params = runner.validate_params(runner.parse_constant_block(block))
     rendered = runner.render_block(params)

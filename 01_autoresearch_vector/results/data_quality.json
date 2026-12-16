@@ -1,0 +1,108 @@
+{
+  "BTC-USD": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 4370
+  },
+  "DIA": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "DOGE-USD": {
+    "bad_ticks_removed": 3,
+    "cache": "hit",
+    "rows_out": 3310
+  },
+  "EEM": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "EFA": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "ETH-USD": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3310
+  },
+  "GLD": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "HYG": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "IEF": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "IWM": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "LQD": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "QQQ": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "SLV": {
+    "bad_ticks_removed": 1,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "SOL-USD": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 2427
+  },
+  "SPY": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "TLT": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "XLE": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "XLF": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "XLK": {
+    "bad_ticks_removed": 0,
+    "cache": "hit",
+    "rows_out": 3008
+  },
+  "XRP-USD": {
+    "bad_ticks_removed": 2,
+    "cache": "hit",
+    "rows_out": 3310
+  },
+  "panel": {
+    "columns": 20,
+    "first_date": "2015-01-02",
+    "last_date": "2026-12-01",
+    "rows": 2996
+  }
+}

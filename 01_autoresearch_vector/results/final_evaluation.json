@@ -1,0 +1,70 @@
+{
+  "best_experiment": "v1-trial-030",
+  "hypothesis": "exploit best trial v1-trial-028 with Gaussian neighborhood mutation",
+  "is": {
+    "CAGR": 0.07974013761977194,
+    "MaxDD": -0.11428358513567816,
+    "Sharpe": 1.0715332181263524,
+    "ann_vol": 0.07416276084309424,
+    "end": "2022-12-31",
+    "rows": 2014,
+    "start": "2015-01-01",
+    "total_return": 0.8456838382720073,
+    "turnover": 18.33768411576918
+  },
+  "locked": {
+    "CAGR": -0.026571299744654553,
+    "MaxDD": -0.07912308909013954,
+    "Sharpe": -0.2915290151694302,
+    "ann_vol": 0.081080459366113,
+    "end": "2026-12-01",
+    "rows": 501,
+    "start": "2024-12-01",
+    "total_return": -0.05203142267487604,
+    "turnover": 21.334077370725677
+  },
+  "monte_carlo": {
+    "bust_probability": 0.0,
+    "bust_threshold": -0.25,
+    "maxdd_mean": -0.13613776125060076,
+    "maxdd_p95": -0.09570377592535045
+  },
+  "params": {
+    "carry_lookback": 141,
+    "max_gross": 0.9703416771282753,
+    "max_weight": 0.18125440023681755,
+    "min_score": -0.05436261304708333,
+    "mom_lookback": 86,
+    "regime_strength": 0.65,
+    "regime_vol_cap": 0.38602752226808057,
+    "regime_window": 169,
+    "rev_lookback": 4,
+    "smooth_span": 5,
+    "top_n": 6,
+    "trend_window": 95,
+    "vol_target": 0.12,
+    "vol_window": 56,
+    "w_avwap": 0.8700593072658516,
+    "w_carry": 0.032760203269618864,
+    "w_momentum": 0.3412918886175622,
+    "w_reversal": 0.0,
+    "w_trend": 0.11410834324455751
+  },
+  "stability": {
+    "base_IS_Sharpe": 1.0715332181263524,
+    "neighbors_tested": 10,
+    "pass": true,
+    "worst_sharpe_drop": 0.04511330261620728
+  },
+  "validation": {
+    "CAGR": 0.14442042727178794,
+    "MaxDD": -0.058640889495585546,
+    "Sharpe": 1.6441981016857679,
+    "ann_vol": 0.08420851998807835,
+    "end": "2024-11-30",
+    "rows": 481,
+    "start": "2023-01-01",
+    "total_return": 0.2929794461687545,
+    "turnover": 22.188327426735956
+  }
+}
