@@ -36,7 +36,7 @@ Current target helper: Sharpe `>= 0.8`, PBO `<= 0.5`.
 
 ## Operational status
 
-- `pytest`: 25 tests passed locally after autonomy/orchestrator hardening and DSR instrumentation.
+- `pytest`: 26 tests passed locally after autonomy/orchestrator hardening and DSR instrumentation.
 - `EXPERIMENTS.jsonl`: 18 execution iterations recorded across two append-only stress-matrix runs.
 - Risk audit JSONL files: persisted under `04_nautilus_exec/artifacts/risk_audits/`.
 - GitHub watchdog: ready; weekly Devin spawning activates only when `DEVIN_API_KEY` secret and `DEVIN_ORG_ID` variable are configured and the workflow is merged to `main`.
