@@ -1,6 +1,6 @@
 {
   "schema_version": "loopagent.production_model_spec.v1",
-  "generated_at": "2026-12-16T01:10:54.828541+00:00",
+  "generated_at": "2026-12-16T01:18:55.439403+00:00",
   "source_session": "session-2-qlib-rd-loop",
   "methodology_version": "strict_purge_terminal_v2",
   "source_evaluation_timestamp": "2026-12-16T00:31:12.838020+00:00",
