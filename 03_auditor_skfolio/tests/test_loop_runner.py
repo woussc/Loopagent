@@ -65,3 +65,11 @@ def test_materialization_cleanup_preserves_price_cache(tmp_path: Path) -> None:
     clear_materialized_artifacts(tmp_path)
     assert price_cache.read_bytes() == b"prices"
     assert not stale_dir.exists()
+
+
+def test_superseding_v2_wins_even_without_commit_metadata(tmp_path: Path) -> None:
+    v1 = artifact_with_epoch(tmp_path / "signals_v1.parquet", 999999999)
+    v2 = tmp_path / "signals_v2.parquet"
+    v2.write_bytes(b"artifact")
+    discovery = ArtifactDiscovery(root=tmp_path, signals_v1=v1, signals_v2=v2, ml_signals_v2=None, experiments=None)
+    assert latest_session1_signal(discovery) == v2

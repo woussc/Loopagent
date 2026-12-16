@@ -146,17 +146,15 @@ def discover_artifacts(root: str | Path) -> ArtifactDiscovery:
 
 
 def latest_session1_signal(discovery: ArtifactDiscovery) -> Path | None:
-    """Select the newest non-invalidated Session 1 signal artifact.
+    """Select Session 1's currently valid signal artifact.
 
-    Session 1 writes `signals_v2.parquet` when a methodology bug invalidates the
-    round-one holdout and policy permits exactly one superseding run.  The
-    auditor therefore prefers the newer v2 artifact while retaining v1 as the
-    normal/backward-compatible fallback.
+    `signals_v2.parquet` is by definition the single policy-permitted superseding
+    holdout artifact.  When it exists it must win even if discovered locally
+    without commit metadata; comparing timestamps could otherwise resurrect the
+    invalidated v1 evidence.  `signals_v1.parquet` remains the normal fallback
+    when no superseding artifact exists.
     """
-    candidates = [p for p in (discovery.signals_v2, discovery.signals_v1) if p is not None]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda p: (artifact_recency_epoch(p), p.stat().st_mtime))
+    return discovery.signals_v2 or discovery.signals_v1
 
 
 def clear_materialized_artifacts(out_root: str | Path) -> None:
