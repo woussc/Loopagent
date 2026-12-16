@@ -448,11 +448,21 @@ def download_public_etf_ohlcv(
     """
     end = end or pd.Timestamp.today().strftime("%Y-%m-%d")
     cache_path: Path | None = None
+    cached_panel: pd.DataFrame | None = None
+    cached_provenance: str | None = None
     if cache_dir is not None:
         cache_key = hashlib.sha256(f"{start}|{end}|{','.join(ETF_UNIVERSE)}".encode()).hexdigest()[:16]
         cache_path = Path(cache_dir) / f"public_etf_{cache_key}.parquet"
         if cache_path.exists():
-            return pd.read_parquet(cache_path), "public-etf-cache"
+            try:
+                cached_panel = pd.read_parquet(cache_path)
+                meta_path = Path(str(cache_path) + ".meta.json")
+                cached_provenance = json.loads(meta_path.read_text(encoding="utf-8")).get("provenance") if meta_path.exists() else None
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
+                cached_panel = None
+                cached_provenance = None
+            if cached_panel is not None and (cached_provenance == "public-etf-yfinance" or not allow_network):
+                return cached_panel, cached_provenance or "public-etf-cache-unknown"
 
     if allow_network:
         try:
@@ -497,14 +507,23 @@ def download_public_etf_ohlcv(
                 if cache_path is not None:
                     cache_path.parent.mkdir(parents=True, exist_ok=True)
                     panel.to_parquet(cache_path, index=False)
+                    Path(str(cache_path) + ".meta.json").write_text(
+                        json.dumps({"provenance": "public-etf-yfinance"}, sort_keys=True), encoding="utf-8"
+                    )
                 return panel, "public-etf-yfinance"
         except Exception:
             pass
+
+    if cached_panel is not None:
+        return cached_panel, cached_provenance or "public-etf-cache-unknown"
 
     panel = _synthetic_public_etf_panel(start, end)
     if cache_path is not None:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         panel.to_parquet(cache_path, index=False)
+        Path(str(cache_path) + ".meta.json").write_text(
+            json.dumps({"provenance": "deterministic-etf-like-fallback"}, sort_keys=True), encoding="utf-8"
+        )
     return panel, "deterministic-etf-like-fallback"
 
 

@@ -11,7 +11,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data_adapter import ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, latest_session1_signal, load_signal_parquet, market_data_for_index, trusted_artifact_ref
+from data_adapter import ETF_UNIVERSE, ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, download_public_etf_ohlcv, latest_session1_signal, load_signal_parquet, market_data_for_index, trusted_artifact_ref
 from loop_runner import build_gatekeeper_command, extract_json_payload
 from upstream_audit import reviewed_candidate_spec
 
@@ -130,3 +130,23 @@ def test_market_data_flat_fills_preinception_but_marks_untradable() -> None:
     assert data["tradable"].loc[dates[2], "AAA"] == 1.0
     assert data["close"].loc[dates[3], "AAA"] == 12.0
     assert data["tradable"].loc[dates[3], "AAA"] == 0.0
+
+
+def test_online_public_etf_run_replaces_synthetic_cache(tmp_path: Path, monkeypatch) -> None:
+    _synthetic, synthetic_provenance = download_public_etf_ohlcv("2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=False)
+    assert synthetic_provenance == "deterministic-etf-like-fallback"
+
+    import yfinance as yf
+
+    dates = pd.bdate_range("2024-01-01", "2024-01-09")
+    fields = ["Open", "High", "Low", "Close", "Volume"]
+    columns = pd.MultiIndex.from_product([fields, list(ETF_UNIVERSE)])
+    raw = pd.DataFrame(100.0, index=dates, columns=columns)
+    for ticker in ETF_UNIVERSE:
+        raw[("Volume", ticker)] = 1000.0
+    monkeypatch.setattr(yf, "download", lambda *args, **kwargs: raw)
+
+    real, real_provenance = download_public_etf_ohlcv("2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=True)
+    assert real_provenance == "public-etf-yfinance"
+    assert set(real["ticker"]) == set(ETF_UNIVERSE)
+    assert np.allclose(real["close"], 100.0)
