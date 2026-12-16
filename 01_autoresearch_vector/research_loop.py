@@ -13,6 +13,7 @@ import hashlib
 import json
 import multiprocessing as mp
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -92,8 +93,25 @@ def append_experiment(row: dict) -> None:
         fh.write(json.dumps(row, sort_keys=True, default=str) + "\n")
 
 
+TRIAL_ID_RE = re.compile(r"^v\d+-trial-\d+$")
+
+
 def trial_rows(rows: list[dict]) -> list[dict]:
-    return [r for r in rows if str(r.get("experiment_id", "")).startswith("v1-trial-")]
+    return [r for r in rows if TRIAL_ID_RE.match(str(r.get("experiment_id", "")))]
+
+
+def current_round_label(rows: list[dict]) -> str:
+    invalidated = []
+    for row in rows:
+        if row.get("event") == "round_status" and row.get("status") == "invalidated_methodology_bug":
+            match = re.fullmatch(r"v(\d+)", str(row.get("round", "")))
+            if match:
+                invalidated.append(int(match.group(1)))
+    return f"v{max(invalidated) + 1}" if invalidated else "v1"
+
+
+def round_trial_rows(rows: list[dict], round_label: str) -> list[dict]:
+    return [r for r in trial_rows(rows) if str(r.get("experiment_id", "")).startswith(f"{round_label}-trial-")]
 
 
 def worker_a(task_payload: dict) -> dict:
@@ -239,9 +257,12 @@ def experiment_row(
     status: str,
     failure_reason: str,
     commit_before: str,
+    round_label: str,
 ) -> dict:
     base = {
-        "experiment_id": f"v1-trial-{trial_index + 1:03d}",
+        "experiment_id": f"{round_label}-trial-{trial_index + 1:03d}",
+        "round": round_label,
+        "status": "active",
         "timestamp": utc_now(),
         "session": SESSION_ID,
         "branch": BRANCH,
@@ -279,8 +300,8 @@ def rejection_reasons(trial: dict, best_val: float) -> list[str]:
     return reasons
 
 
-def write_parquet_signals(signals: pd.DataFrame) -> Path:
-    path = RESULTS_DIR / "signals_v1.parquet"
+def write_parquet_signals(signals: pd.DataFrame, round_label: str) -> Path:
+    path = RESULTS_DIR / f"signals_{round_label}.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)
     signals.to_parquet(path)
     return path
@@ -290,7 +311,7 @@ def pct(x: float) -> str:
     return f"{x:.2%}"
 
 
-def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict) -> str:
+def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict, round_label: str) -> str:
     ev = best["evaluation"]
     is_m = metric_snapshot(ev)
     val_m = is_m.copy()
@@ -328,9 +349,9 @@ def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict) -> s
 
 ## Artifacts
 
-- `signals_v1.parquet`: final causal end-of-day target weights.
-- `tearsheet_validation.html` and `tearsheet_locked_holdout.html`: quantstats reports.
-- `final_evaluation.json`: machine-readable metrics.
+- `signals_{round_label}.parquet`: final causal end-of-day target weights.
+- `tearsheet_validation_{round_label}.html` and `tearsheet_locked_holdout_{round_label}.html`: quantstats reports.
+- `final_evaluation_{round_label}.json`: machine-readable metrics.
 - `data_quality.json`: per-symbol cache and bad-tick report.
 
 ## Known limitations
@@ -339,20 +360,20 @@ Carry is a proxy from risk-adjusted total return because financing rates, yields
 """
 
 
-def finalize(best: dict, rows: list[dict]) -> dict:
+def finalize(best: dict, rows: list[dict], round_label: str) -> dict:
     candidate_source = CANDIDATE_PATH.read_text(encoding="utf-8")
     import strategy_candidate
 
     if "# EVOLVE-BLOCK-START" not in candidate_source:
         raise RuntimeError("candidate missing EVOLVE block before finalization")
 
-    locked_pack = evaluator.run_locked_holdout()
+    locked_pack = evaluator.run_locked_holdout(round_label=round_label)
     locked_eval = {"locked": locked_pack["locked"]}
     full_signals = locked_pack["signals"]
-    write_parquet_signals(full_signals)
+    write_parquet_signals(full_signals, round_label)
 
-    evaluator.write_tearsheet(best["evaluation"]["validation"]["returns"], RESULTS_DIR / "tearsheet_validation.html", "Loopagent validation tearsheet")
-    evaluator.write_tearsheet(locked_eval["locked"]["returns"], RESULTS_DIR / "tearsheet_locked_holdout.html", "Loopagent locked holdout tearsheet")
+    evaluator.write_tearsheet(best["evaluation"]["validation"]["returns"], RESULTS_DIR / f"tearsheet_validation_{round_label}.html", "Loopagent validation tearsheet")
+    evaluator.write_tearsheet(locked_eval["locked"]["returns"], RESULTS_DIR / f"tearsheet_locked_holdout_{round_label}.html", "Loopagent locked holdout tearsheet")
     mc = evaluator.monte_carlo_summary(locked_eval["locked"]["returns"])
 
     machine = {
@@ -365,13 +386,18 @@ def finalize(best: dict, rows: list[dict]) -> dict:
         "stability": {k: v for k, v in best["evaluation"]["stability"].items() if k != "rows"},
         "monte_carlo": mc,
     }
-    evaluator.write_json_result(machine, RESULTS_DIR / "final_evaluation.json")
-    (RESULTS_DIR / "REPORT.md").write_text(final_report(best, rows, locked_eval, mc), encoding="utf-8")
+    evaluator.write_json_result(machine, evaluator.final_result_path(round_label))
+    (RESULTS_DIR / "REPORT.md").write_text(final_report(best, rows, locked_eval, mc, round_label), encoding="utf-8")
     return machine
 
 
 def resume_incumbent(rows: list[dict], data: dict[str, pd.DataFrame]) -> dict | None:
-    kept = [r for r in trial_rows(rows) if r.get("keep_or_discard") == "keep" and isinstance(r.get("params"), dict)]
+    round_label = current_round_label(rows)
+    kept = [
+        r
+        for r in round_trial_rows(rows, round_label)
+        if r.get("keep_or_discard") == "keep" and isinstance(r.get("params"), dict)
+    ]
     if not kept:
         return None
     best_row = max(kept, key=lambda r: float(r.get("Val_Sharpe", -np.inf)))
@@ -385,21 +411,22 @@ def resume_incumbent(rows: list[dict], data: dict[str, pd.DataFrame]) -> dict | 
 
 
 def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
-    if (RESULTS_DIR / "final_evaluation.json").exists():
+    rows = read_experiments()
+    round_label = current_round_label(rows)
+    if evaluator.final_result_path(round_label).exists():
         raise RuntimeError(
-            "round v1 is finalized and its locked holdout is consumed; "
+            f"round {round_label} is finalized and its locked holdout is consumed; "
             "start a new research round instead of appending trials"
         )
     os.environ.setdefault("NUMBA_DISABLE_JIT", "0")
     data = evaluator.data_loader.load_universe_panel(
         start=evaluator.IS_START, end=evaluator.VAL_END, refresh=refresh
     )
-    rows = read_experiments()
     existing_trials = trial_rows(rows)
     start_index = len(existing_trials)
 
     best = resume_incumbent(rows, data)
-    kept_rows = [r for r in existing_trials if r.get("keep_or_discard") == "keep"]
+    kept_rows = [r for r in round_trial_rows(rows, round_label) if r.get("keep_or_discard") == "keep"]
     best_val = -np.inf
     if kept_rows:
         best_val = max(float(r.get("Val_Sharpe", -np.inf)) for r in kept_rows)
@@ -424,7 +451,7 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
                 status = "keep"
                 failure_reason = ""
                 best = {
-                    "experiment_id": f"v1-trial-{trial_index + 1:03d}",
+                    "experiment_id": f"{round_label}-trial-{trial_index + 1:03d}",
                     "hypothesis": trial["hypothesis"],
                     "params": trial["params"],
                     "evaluation": ev,
@@ -434,7 +461,7 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
                 failure_reason = "; ".join(reasons)
                 restore_candidate()
 
-            rows.append(experiment_row(trial_index, trial, status, failure_reason, commit_before))
+            rows.append(experiment_row(trial_index, trial, status, failure_reason, commit_before, round_label))
             checkpoint = ""
             if (trial_index + 1) % 5 == 0 or trial_index + 1 == iterations:
                 checkpoint = (
@@ -472,17 +499,17 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
 
     # Ensure any discard restore has returned the working tree to the incumbent.
     restore_candidate()
-    final_machine = finalize(best, rows)
+    final_machine = finalize(best, rows, round_label)
     write_state(best, rows, "Finalized after locked-holdout single run; see 01_autoresearch_vector/results/REPORT.md.")
     final_commit = commit_paths(
         [
             "STATE.md",
             "EXPERIMENTS.jsonl",
-            "01_autoresearch_vector/results/signals_v1.parquet",
-            "01_autoresearch_vector/results/tearsheet_validation.html",
-            "01_autoresearch_vector/results/tearsheet_locked_holdout.html",
+            f"01_autoresearch_vector/results/signals_{round_label}.parquet",
+            f"01_autoresearch_vector/results/tearsheet_validation_{round_label}.html",
+            f"01_autoresearch_vector/results/tearsheet_locked_holdout_{round_label}.html",
             "01_autoresearch_vector/results/REPORT.md",
-            "01_autoresearch_vector/results/final_evaluation.json",
+            f"01_autoresearch_vector/results/final_evaluation_{round_label}.json",
             "01_autoresearch_vector/results/data_quality.json",
         ],
         "Finalize autoresearch vector evidence",

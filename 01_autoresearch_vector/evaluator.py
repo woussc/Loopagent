@@ -100,6 +100,9 @@ def simulate_window(
         group_by=True,
         cash_sharing=True,
         call_seq="auto",
+        # Convert percent targets using the previous close/latest prior valuation,
+        # never same-session ETF opens that are unavailable when crypto orders fill.
+        val_price=-np.inf,
         fees=_cost_frame(close.index, close.columns),
         freq="D",
         init_cash=100000.0,
@@ -235,8 +238,13 @@ def evaluate_current_candidate(
     }
 
 
-def assert_locked_holdout_unused() -> None:
-    final_path = RESULTS_DIR / "final_evaluation.json"
+def final_result_path(round_label: str = "v1") -> Path:
+    suffix = "" if round_label == "v1" else f"_{round_label}"
+    return RESULTS_DIR / f"final_evaluation{suffix}.json"
+
+
+def assert_locked_holdout_unused(round_label: str = "v1") -> None:
+    final_path = final_result_path(round_label)
     if final_path.exists():
         raise RuntimeError(
             f"locked holdout was already consumed; refusing to overwrite {final_path}. "
@@ -244,9 +252,13 @@ def assert_locked_holdout_unused() -> None:
         )
 
 
-def run_locked_holdout(signals: pd.DataFrame | None = None, refresh: bool = False) -> dict[str, Any]:
-    """Run the locked holdout. Intended to be called exactly once, at the end."""
-    assert_locked_holdout_unused()
+def run_locked_holdout(
+    signals: pd.DataFrame | None = None,
+    refresh: bool = False,
+    round_label: str = "v1",
+) -> dict[str, Any]:
+    """Run the locked holdout. Intended to be called exactly once per round."""
+    assert_locked_holdout_unused(round_label)
     data = data_loader.load_universe_panel(start=IS_START, end=LOCKED_END, refresh=refresh)
     if signals is None:
         candidate = importlib.reload(strategy_candidate)
@@ -279,17 +291,19 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--final-holdout", action="store_true", help="run the locked holdout exactly once")
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--round-label", default="v1")
     args = parser.parse_args()
 
     if args.final_holdout:
-        assert_locked_holdout_unused()
+        assert_locked_holdout_unused(args.round_label)
     end = LOCKED_END if args.final_holdout else VAL_END
     data = data_loader.load_universe_panel(start=IS_START, end=end, refresh=args.refresh)
     result = evaluate_current_candidate(data, include_stability=not args.final_holdout)
     if args.final_holdout:
         result["locked"] = simulate_window(data, result["signals"], LOCKED_START, LOCKED_END)
         result["monte_carlo"] = monte_carlo_summary(result["locked"]["returns"])
-    write_json_result(public_result(result), RESULTS_DIR / ("final_evaluation.json" if args.final_holdout else "evaluation.json"))
+    output = final_result_path(args.round_label) if args.final_holdout else RESULTS_DIR / "evaluation.json"
+    write_json_result(public_result(result), output)
     print(json.dumps(public_result(result), indent=2, sort_keys=True, default=str))
 
 

@@ -46,7 +46,7 @@ QUALITY_PATH = ROOT / "results" / "data_quality.json"
 
 
 def _cache_name(ticker: str) -> str:
-    return ticker.replace("-", "_").replace("=", "_") + "_ohlcv.parquet"
+    return ticker.replace("-", "_").replace("=", "_") + "_ohlcv_v2.parquet"
 
 
 def _flatten_yfinance_frame(frame: pd.DataFrame, ticker: str) -> pd.DataFrame:
@@ -102,6 +102,7 @@ def clean_ohlcv(frame: pd.DataFrame, ticker: str) -> tuple[pd.DataFrame, dict]:
     extreme_jump = bad_jump
     bad = impossible | extreme_jump
 
+    x["bad_tick"] = bad.astype(bool)
     x.loc[bad, ["open", "high", "low", "close", "volume"]] = np.nan
     x[["open", "high", "low", "close"]] = x[["open", "high", "low", "close"]].ffill(limit=3)
     x["volume"] = x["volume"].fillna(0.0)
@@ -128,7 +129,11 @@ def download_symbol(
     path = cache_dir / _cache_name(ticker)
     if path.exists() and not refresh:
         cached = pd.read_parquet(path)
-        quality = {"cache": "hit", "rows_out": int(len(cached))}
+        quality = {
+            "cache": "hit",
+            "rows_out": int(len(cached)),
+            "bad_ticks_removed": int(cached["bad_tick"].sum()) if "bad_tick" in cached else 0,
+        }
         return cached, quality
 
     raw = yf.download(
@@ -199,10 +204,14 @@ def align_panel(
     panels = {field: panel.loc[etf_open_mask].copy() for field, panel in panels.items()}
 
     raw_close_present = panels["close"].notna().astype(float)
+    bad_ticks = pd.concat(
+        {symbol: hist["bad_tick"] for symbol, hist in histories.items()}, axis=1
+    ).sort_index()
+    bad_ticks = bad_ticks.reindex(panels["close"].index).fillna(False).astype(bool)
     for field in ("open", "high", "low", "close"):
         panels[field] = panels[field].apply(_flat_preinception_fill, axis=0)
     panels["volume"] = panels["volume"].fillna(0.0)
-    panels["tradable"] = raw_close_present
+    panels["tradable"] = raw_close_present * (~bad_ticks).astype(float)
 
     # If an open is absent after causal filling, use the contemporaneous close
     # rather than dropping an otherwise valid session. This affects only isolated

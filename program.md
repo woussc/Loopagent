@@ -7,8 +7,14 @@ This file is the standing restart instruction for any future session. Do not ask
 1. `01_autoresearch_vector/evaluator.py` is frozen. It owns the only valid measurement of IS, validation, costs, execution lag, stability, and the locked holdout.
 2. `01_autoresearch_vector/strategy_candidate.py` is the single mutable strategy file. Only code between `# EVOLVE-BLOCK-START` and `# EVOLVE-BLOCK-END` may be rewritten by the loop.
 3. `STATE.md` is the current memory of best metrics, bottlenecks, next hypotheses, checkpoints, and last commit.
-4. `EXPERIMENTS.jsonl` is append-only. Every trial must be logged, including crashes and discards.
-5. The locked holdout (`2024-12-01` through `2026-12-01`) is forbidden during iteration. It may be run exactly once after the final keep/discard decision.
+4. `EXPERIMENTS.jsonl` is append-only. Every trial must be logged, including crashes and discards; never rewrite prior rows. Round invalidation is recorded by appending a `round_status` event, not by editing history.
+5. The locked holdout (`2024-12-01` through `2026-12-01`) is forbidden during iteration. It may be run exactly once per research round after that round's final keep/discard decision.
+
+## Standing autonomy rule
+
+1. Preserve Round 1 rows in append-only `EXPERIMENTS.jsonl`; they are marked invalidated by the appended `round_status` event with `status: invalidated_methodology_bug`, and they continue counting in cumulative `N_trials`.
+2. Whenever CI or Devin Review finds a data-integrity, timing, or leakage bug, the operator is pre-authorized to fix it, run at most one superseding holdout evaluation in the corrected round, commit, and push without waiting for confirmation. Never exceed two holdout evaluations for any one round.
+3. Never pause to ask permission on code fixes, merge-conflict resolutions, or hypothesis selection. Read `NEXT_HYPOTHESES.md` if present, run up to 10 further iterations until validation Sharpe improves and passes stability checks, update `STATE.md`, push to the PR branch, and stop only when CI and Devin Review are green.
 
 ## Resume procedure
 
@@ -32,13 +38,13 @@ This file is the standing restart instruction for any future session. Do not ask
 
 ## Experiment row schema
 
-Required keys: `experiment_id`, `timestamp`, `session`, `branch`, `hypothesis`, `N_trials_cumulative`, `IS_Sharpe`, `Val_Sharpe`, `MaxDD`, `turnover`, `keep_or_discard`, `failure_reason`, `params`, `stability_worst_drop`, `commit`.
+Required keys: `experiment_id`, `round`, `status`, `timestamp`, `session`, `branch`, `hypothesis`, `N_trials_cumulative`, `IS_Sharpe`, `Val_Sharpe`, `MaxDD`, `turnover`, `keep_or_discard`, `failure_reason`, `params`, `stability_worst_drop`, `base_commit`, `candidate_sha256`. `base_commit` is the pre-trial revision; `candidate_sha256` identifies the exact tested candidate content because a commit cannot self-reference its own hash.
 
 ## Finalization
 
 After the requested number of iterations:
 
 1. Freeze the surviving candidate.
-2. Run `python 01_autoresearch_vector/evaluator.py --final-holdout` exactly once.
-3. Write `results/signals_v1.parquet`, quantstats HTML tearsheets for validation and locked holdout, and `REPORT.md` with metrics, Monte Carlo bust probability, costs, lag, and failure analysis.
+2. Run the evaluator's locked-holdout path exactly once for the active round.
+3. Write `results/signals_<round>.parquet`, round-suffixed quantstats HTML tearsheets for validation and locked holdout, and `REPORT.md` with metrics, Monte Carlo bust probability, costs, lag, and failure analysis.
 4. Commit and push every artifact, then open/update the PR to `main`.
