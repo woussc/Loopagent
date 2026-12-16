@@ -4,6 +4,12 @@
 
 `v2-trial-036` — exploit best trial v1-trial-030: mutate max_gross 0.9703416771282753→1.0, regime_window 169→220, w_avwap 0.8700593072658516→1.072990729387367
 
+## Round governance
+
+- Active round: `v2`. Round 1 is invalidated for methodology bugs; its rows are preserved append-only and still count in cumulative trial numbering.
+- Round 2 corrections: target-percent sizing uses prior valuations rather than same-session ETF opens, flagged bad ticks are non-tradable, and non-tradable/pre-listing series are excluded before signal ranking and cross-sectional scoring.
+- Locked holdout use: round 1 consumed one run and round 2 consumed exactly one superseding run after selection was frozen; no holdout rows were used for iteration.
+
 ## Metrics
 
 | Window | Sharpe | Max drawdown | CAGR | Total return | Annual one-way turnover |

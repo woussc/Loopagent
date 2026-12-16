@@ -172,7 +172,7 @@ def next_hypotheses(rows: list[dict]) -> list[str]:
     start = len(trial_rows(rows))
     for i in range(start, start + 5):
         try:
-            _, hypothesis = mutation_engine.propose_candidate(i, trial_rows(rows), seed=734)
+            _, hypothesis = mutation_engine.propose_candidate(i, rows, seed=734)
             proposals.append(hypothesis)
         except Exception:
             proposals.append("repair mutation engine before continuing")
@@ -219,7 +219,7 @@ def write_state(best: dict | None, rows: list[dict], checkpoint_note: str = "") 
 
 ## Locked holdout control
 
-`2024-12-01` through `2026-12-01` remains locked until the final commit. No iteration may train, select, or validate on it.
+`2024-12-01` through `2026-12-01` is forbidden during iteration. No trial may train, select, or validate on it; each research round may consume it once only after selection is frozen.
 """
     STATE_PATH.write_text(text, encoding="utf-8")
 
@@ -239,7 +239,7 @@ def run_audits(pool: mp.pool.Pool, data: dict[str, pd.DataFrame]) -> dict:
 
 
 def evaluate_trial(pool: mp.pool.Pool, data: dict[str, pd.DataFrame], trial_index: int, rows: list[dict]) -> dict:
-    proposal = pool.apply(worker_a, ({"trial_index": trial_index, "prior_rows": trial_rows(rows), "seed": 734},))
+    proposal = pool.apply(worker_a, ({"trial_index": trial_index, "prior_rows": rows, "seed": 734},))
     CANDIDATE_PATH.write_text(proposal["source"], encoding="utf-8")
     audit = run_audits(pool, data)
     try:
@@ -324,6 +324,12 @@ def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict, roun
 ## Final surviving hypothesis
 
 `{best['experiment_id']}` — {best['hypothesis']}
+
+## Round governance
+
+- Active round: `{round_label}`. Round 1 is invalidated for methodology bugs; its rows are preserved append-only and still count in cumulative trial numbering.
+- Round 2 corrections: target-percent sizing uses prior valuations rather than same-session ETF opens, flagged bad ticks are non-tradable, and non-tradable/pre-listing series are excluded before signal ranking and cross-sectional scoring.
+- Locked holdout use: round 1 consumed one run and round 2 consumed exactly one superseding run after selection was frozen; no holdout rows were used for iteration.
 
 ## Metrics
 

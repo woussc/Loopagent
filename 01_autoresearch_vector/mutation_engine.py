@@ -122,7 +122,22 @@ def propose_candidate(trial_index: int, prior_rows: list[dict] | None = None, se
         p.update(overrides)
         return p, name
 
-    kept = [r for r in prior_rows if r.get("keep_or_discard") == "keep" and isinstance(r.get("params"), dict)]
+    invalidated_rounds = {
+        str(r.get("round"))
+        for r in prior_rows
+        if r.get("event") == "round_status" and r.get("status") == "invalidated_methodology_bug"
+    }
+
+    def row_round(row: dict) -> str:
+        if row.get("round"):
+            return str(row["round"])
+        return str(row.get("experiment_id", "")).split("-trial-", 1)[0]
+
+    all_kept = [r for r in prior_rows if r.get("keep_or_discard") == "keep" and isinstance(r.get("params"), dict)]
+    active_kept = [r for r in all_kept if row_round(r) not in invalidated_rounds]
+    # An invalidated winner may seed the first corrected round, but once the
+    # active round has a survivor it becomes the only valid exploitation incumbent.
+    kept = active_kept or all_kept
     if kept:
         best = max(kept, key=lambda r: float(r.get("Val_Sharpe", -999.0)))
         p = mutate_params(best["params"], rng, n_mutations=3)
