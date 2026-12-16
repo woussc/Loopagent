@@ -6,11 +6,12 @@ import json
 from pathlib import Path
 import sys
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from data_adapter import ArtifactDiscovery, clear_materialized_artifacts, latest_session1_signal, load_signal_parquet, trusted_artifact_ref
+from data_adapter import ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, latest_session1_signal, load_signal_parquet, trusted_artifact_ref
 from loop_runner import build_gatekeeper_command, extract_json_payload
 from upstream_audit import reviewed_candidate_spec
 
@@ -60,11 +61,14 @@ def test_untrusted_sibling_branch_cannot_supply_session_evidence() -> None:
 def test_materialization_cleanup_preserves_price_cache(tmp_path: Path) -> None:
     price_cache = tmp_path / "asset_ohlcv_cached.parquet"
     price_cache.write_bytes(b"prices")
+    price_meta = tmp_path / "asset_ohlcv_cached.parquet.meta.json"
+    price_meta.write_text('{"provenance":"asset-yfinance"}', encoding="utf-8")
     stale_dir = tmp_path / "session-1-autoresearch-vector"
     stale_dir.mkdir()
     (stale_dir / "signals_v1.parquet").write_bytes(b"stale")
     clear_materialized_artifacts(tmp_path)
     assert price_cache.read_bytes() == b"prices"
+    assert price_meta.exists()
     assert not stale_dir.exists()
 
 
@@ -90,3 +94,23 @@ def test_loop_runner_forwards_exactly_one_selected_root() -> None:
     assert cmd.count("--root") == 1
     assert str(root) in cmd
     assert cmd[-1] == "--audit-only"
+
+
+def test_online_run_replaces_synthetic_asset_cache(tmp_path: Path, monkeypatch) -> None:
+    synthetic, synthetic_provenance = download_asset_ohlcv(["AAA"], "2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=False)
+    assert synthetic_provenance == "asset-deterministic-fallback"
+
+    import yfinance as yf
+
+    dates = pd.bdate_range("2024-01-01", "2024-01-09")
+    fields = ["Open", "High", "Low", "Close", "Volume"]
+    columns = pd.MultiIndex.from_product([fields, ["AAA"]])
+    raw = pd.DataFrame(100.0, index=dates, columns=columns)
+    raw[("Volume", "AAA")] = 1000.0
+    monkeypatch.setattr(yf, "download", lambda *args, **kwargs: raw)
+
+    real, real_provenance = download_asset_ohlcv(["AAA"], "2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=True)
+    assert real_provenance == "asset-yfinance"
+    assert len(real) == len(dates)
+    assert np.allclose(real["close"], 100.0)
+    assert not real["close"].equals(synthetic["close"]) or len(real) != len(synthetic)

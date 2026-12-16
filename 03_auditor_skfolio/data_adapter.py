@@ -163,7 +163,9 @@ def clear_materialized_artifacts(out_root: str | Path) -> None:
     if not root.exists():
         return
     for child in root.iterdir():
-        if child.is_file() and child.name.startswith("asset_ohlcv_") and child.suffix == ".parquet":
+        if child.is_file() and child.name.startswith("asset_ohlcv_") and (
+            child.suffix == ".parquet" or child.name.endswith(".parquet.meta.json")
+        ):
             continue
         if child.is_dir() and not child.is_symlink():
             shutil.rmtree(child)
@@ -517,11 +519,24 @@ def download_asset_ohlcv(
     tickers = tuple(str(t).upper() for t in tickers)
     end = end or pd.Timestamp.today().strftime("%Y-%m-%d")
     cache_path: Path | None = None
+    cached_panel: pd.DataFrame | None = None
+    cached_provenance: str | None = None
     if cache_dir is not None:
         key = hashlib.sha256(f"{start}|{end}|{','.join(tickers)}".encode()).hexdigest()[:16]
         cache_path = Path(cache_dir) / f"asset_ohlcv_{key}.parquet"
         if cache_path.exists():
-            return pd.read_parquet(cache_path), "asset-cache"
+            try:
+                cached_panel = pd.read_parquet(cache_path)
+                meta_path = Path(str(cache_path) + ".meta.json")
+                cached_provenance = json.loads(meta_path.read_text(encoding="utf-8")).get("provenance") if meta_path.exists() else None
+            except (OSError, json.JSONDecodeError, TypeError, ValueError):
+                cached_panel = None
+                cached_provenance = None
+            # Authenticated market-data cache is reusable online.  Synthetic or
+            # legacy unknown cache may be used offline/as a last resort, but an
+            # online run must first attempt to replace it with real prices.
+            if cached_panel is not None and (cached_provenance == "asset-yfinance" or not allow_network):
+                return cached_panel, cached_provenance or "asset-cache-unknown"
 
     if allow_network:
         try:
@@ -563,9 +578,15 @@ def download_asset_ohlcv(
                     if cache_path is not None:
                         cache_path.parent.mkdir(parents=True, exist_ok=True)
                         panel.to_parquet(cache_path, index=False)
+                        Path(str(cache_path) + ".meta.json").write_text(
+                            json.dumps({"provenance": "asset-yfinance"}, sort_keys=True), encoding="utf-8"
+                        )
                     return panel.sort_values(["date", "ticker"]).reset_index(drop=True), "asset-yfinance"
         except Exception:
             pass
+
+    if cached_panel is not None:
+        return cached_panel, cached_provenance or "asset-cache-unknown"
 
     # Offline fallback: deterministic geometric random walks on business days.
     dates = pd.bdate_range(start, end)
@@ -596,6 +617,9 @@ def download_asset_ohlcv(
     if cache_path is not None:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         panel.to_parquet(cache_path, index=False)
+        Path(str(cache_path) + ".meta.json").write_text(
+            json.dumps({"provenance": "asset-deterministic-fallback"}, sort_keys=True), encoding="utf-8"
+        )
     return panel, "asset-deterministic-fallback"
 
 
