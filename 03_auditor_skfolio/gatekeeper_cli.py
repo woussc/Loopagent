@@ -122,6 +122,10 @@ def load_harness(root: Path, start: str, end: str | None, offline: bool = False)
     return returns, metadata
 
 
+def strategy_gate_approved(audit, overfit, leakage: dict, track_errors: dict) -> bool:
+    return bool(audit.passed and overfit.passed and leakage.get("passed", False) and not track_errors)
+
+
 def signal_adapter_errors(metadata: dict) -> dict[str, str]:
     return {
         str(item.get("label", "unknown")): str(item.get("error", "adapter failed"))
@@ -582,7 +586,7 @@ def main(argv: list[str] | None = None) -> int:
 
     approved = []
     for name, audit in sorted(allocator_audits.items()):
-        if audit.passed and overfit.passed and leakage.get("passed", False):
+        if strategy_gate_approved(audit, overfit, leakage, track_errors):
             approved.append(
                 {
                     "strategy_id": f"standalone_etf_{name}",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from data_adapter import ETF_UNIVERSE, ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, download_public_etf_ohlcv, latest_session1_signal, load_signal_parquet, market_data_for_index, trusted_artifact_ref
 from loop_runner import build_gatekeeper_command, extract_json_payload
 from upstream_audit import reviewed_candidate_spec
-from gatekeeper_cli import signal_adapter_errors
+from gatekeeper_cli import signal_adapter_errors, strategy_gate_approved
 
 
 def artifact_with_epoch(path: Path, epoch: int) -> Path:
@@ -158,3 +159,10 @@ def test_signal_adapter_errors_are_fail_closed_evidence() -> None:
         {"signal_adapters": [{"label": "ml_signals_v2", "status": "adapter_error", "error": "bad parquet"}, {"label": "signals_v1", "status": "loaded"}]}
     )
     assert errors == {"ml_signals_v2": "bad parquet"}
+
+
+def test_track_errors_block_strategy_approval() -> None:
+    audit = SimpleNamespace(passed=True)
+    overfit = SimpleNamespace(passed=True)
+    assert not strategy_gate_approved(audit, overfit, {"passed": True}, {"artifact_ingestion": "bad parquet"})
+    assert strategy_gate_approved(audit, overfit, {"passed": True}, {})
