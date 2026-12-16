@@ -319,6 +319,7 @@ def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict, roun
     kept = sum(1 for r in trial_rows(rows) if r.get("keep_or_discard") == "keep")
     discarded = sum(1 for r in trial_rows(rows) if r.get("keep_or_discard") != "keep")
     failures = summarize_failures(rows)
+    final_name = evaluator.final_result_path(round_label).name
     return f"""# Autoresearch Vector Report
 
 ## Final surviving hypothesis
@@ -357,7 +358,7 @@ def final_report(best: dict, rows: list[dict], locked_eval: dict, mc: dict, roun
 
 - `signals_{round_label}.parquet`: final causal end-of-day target weights.
 - `tearsheet_validation_{round_label}.html` and `tearsheet_locked_holdout_{round_label}.html`: quantstats reports.
-- `final_evaluation_{round_label}.json`: machine-readable metrics.
+- `{final_name}`: machine-readable metrics.
 - `data_quality.json`: per-symbol cache and bad-tick report.
 
 ## Known limitations
@@ -515,7 +516,7 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
             f"01_autoresearch_vector/results/tearsheet_validation_{round_label}.html",
             f"01_autoresearch_vector/results/tearsheet_locked_holdout_{round_label}.html",
             "01_autoresearch_vector/results/REPORT.md",
-            f"01_autoresearch_vector/results/final_evaluation_{round_label}.json",
+            f"01_autoresearch_vector/results/{evaluator.final_result_path(round_label).name}",
             "01_autoresearch_vector/results/data_quality.json",
         ],
         "Finalize autoresearch vector evidence",
