@@ -1,19 +1,30 @@
-# Autonomy Policy
+# Loopagent Autonomy Policy
 
-This repository is self-governing. Every research, validation, and auditor agent must apply these rules deterministically without waiting for human confirmation during normal research operation.
+Loopagent is self-governing. Every research, validation, execution-verification, and auditor agent must apply these rules deterministically without waiting for human confirmation during normal research operation, whether running in GitHub Actions, locally, in Docker, or through an optional legacy external agent.
 
 ## 1. Non-interruption rule
 
 Agents must never pause for human confirmation before:
 
-- running research iterations or auditor loops;
-- fixing failing tests, data defects, leakage defects, timing defects, or accounting defects;
+- running research iterations, execution verification, or auditor loops;
+- fixing failing tests, data defects, leakage defects, timing defects, accounting defects, or valid review findings;
+- selecting the next hypothesis deterministically from `NEXT_HYPOTHESES.md`;
 - committing and pushing research branches or PR branches;
 - writing diagnostic feedback into `STATE.md`, `NEXT_HYPOTHESES.md`, or `EXPERIMENTS.jsonl`.
 
-Agents may stop only for missing credentials, destructive actions outside the research workspace, live-trading authority, legal/compliance gates, or explicit user instructions that contradict this policy.
+Agents may stop only for missing external access after safe progress has been pushed, destructive actions outside the research workspace, live-trading authority, legal/compliance gates, or explicit user instructions that contradict this policy.
 
-## 2. Data, leakage, and timing defect protocol
+## 2. Safety boundaries
+
+- Keep `PAPER_ONLY = True`; live order routing is forbidden.
+- Do not commit or expose credentials.
+- Do not weaken or bypass leakage, risk, audit, or CI gates.
+- Autonomous strategy mutations are limited to approved `EVOLVE-BLOCK` numeric constants; this boundary does not prevent agents from fixing defects in research infrastructure.
+- Do not merge unless the repository's guarded auto-merge workflow is explicitly enabled and performs it.
+- Missing LLM credentials are not a blocker: use the deterministic zero-cost `rule_based` fallback.
+- Resolve review findings autonomously when valid; reject only with concrete evidence.
+
+## 3. Data, leakage, and timing defect protocol
 
 When a data, leakage, lookahead, timestamp, execution-timing, or accounting bug is found, the responsible agent must:
 
@@ -35,9 +46,9 @@ When a data, leakage, lookahead, timestamp, execution-timing, or accounting bug 
 
 No more than one superseding locked-holdout run is permitted for the same invalidated candidate. If the superseding run also reveals a data/leakage/timing defect, the candidate is permanently rejected and future work must branch from a new hypothesis rather than repeatedly reopening the same holdout.
 
-## 3. Zero-approval remediation protocol
+## 4. Zero-approval remediation protocol
 
-When a strategy audit ends with zero approved strategies, the auditor must automatically write exactly three concrete machine-readable remediation directives into the latest `NEXT_HYPOTHESES.md` feedback section before exiting.
+When a valid strategy audit ends with zero approved strategies, the auditor must automatically write exactly three concrete machine-readable remediation directives into the latest `NEXT_HYPOTHESES.md` feedback section before exiting.
 
 Each directive must be valid JSON inside the section's `json` fence and must contain:
 
@@ -57,9 +68,9 @@ The default directive actions are:
 2. `add_regime_filter`
 3. `cut_feature_count`
 
-Session 1 and Session 2 agents must ingest the newest complete JSON directive block before choosing the next research iteration. They may mutate only the parameters or search constraints named in the directives unless the auditor itself is defective.
+Session 1 and Session 2 agents must ingest the newest complete JSON directive block before choosing the next research iteration. They may mutate only the parameters or search constraints named in the directives unless the auditor itself is defective. Infrastructure or market-data errors must not generate fake strategy remediation; fix the auditor input first.
 
-## 4. Autonomous loop protocol
+## 5. Autonomous loop protocol
 
 The auditor loop must:
 
@@ -70,9 +81,12 @@ The auditor loop must:
 5. exit nonzero when hard gates reject, unless the caller intentionally requests audit-only diagnostics;
 6. commit and push the resulting branch state without waiting for confirmation.
 
-## 5. Evidence integrity
+The execution/research loop must validate leakage-safe vectorized research, hostile audit gates, and NautilusTrader execution realism under the configured friction stress cases. It stops before mutation once all success gates pass or after more than 500 cumulative trials without such a pass.
 
-- `EXPERIMENTS.jsonl` is append-only for research evidence. Corrections are new invalidation or supersession rows, not destructive edits of prior evidence.
+## 6. Evidence integrity
+
+- `EXPERIMENTS.jsonl` is append-only research evidence. Corrections are new invalidation or supersession rows, not destructive edits of prior evidence.
 - Locked holdout data must never be used for model selection, CPCV training folds, feature selection, or trial comparison tables.
 - Mutable branch code must not be executed by the auditor unless it has been pinned as a reviewed fixture and verified by hash.
+- Incomplete, unknown-provenance, or synthetic market data must fail closed for upstream strategy audits rather than producing plausible but invalid metrics.
 - Temporary caches may be deleted, but committed evidence ledgers must not be erased.

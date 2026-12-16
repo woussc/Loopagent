@@ -2,7 +2,11 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.cache/
+tmp/
+*.tmp
 .DS_Store
+04_nautilus_exec/artifacts/catalog/
 02_qlib_rd_loop/data/
 02_qlib_rd_loop/scratch/
 02_qlib_rd_loop/results/HOLDOUT_LOCK

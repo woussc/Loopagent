@@ -2,7 +2,19 @@
 
 The auditor appends structured, root-cause-oriented hypotheses here whenever a strategy is rejected. Entries are consumed by future Session 1 and Session 2 loops.
 
-## Auditor feedback— 2026-12-16T01:03:18Z
+## Orchestrator priority queue
+
+Priority order for the next autonomous Loopagent iteration:
+
+1. **Reduce execution decay without increasing turnover.** Test passive limit-order placement at or inside the close-derived spread versus the current market-order implementation. Compare fill rate, turnover, ending equity, and Sharpe decay across all three friction cases.
+2. **Make the dead-band adaptive.** Replace the fixed 0.06 winner with volatility-scaled or turnover-scaled dead-bands. Require monotonic stress degradation and log every trial to `EXPERIMENTS.jsonl`.
+3. **Use non-empty upstream approved strategies when available.** If a real `03_auditor_skfolio/results/approved_strategies.json` artifact appears, validate parameter mapping and compare it against the fallback rather than assuming it is superior.
+4. **Strengthen the overfitting audit.** The full auditor now uses CPCV/PBO; keep the lightweight execution-verifier proxy clearly labeled as a proxy and reconcile discrepancies.
+5. **Expand risk-negative tests.** Add event-driven tests proving leverage and turnover caps cannot trap an existing position and that the daily-loss kill switch remains triggered after flattening.
+6. **Separate signal latency from order latency.** Model one-bar signal staleness explicitly in the strategy adapter in addition to the existing order-insert latency stress case.
+7. **Add alert delivery without committed credentials.** If alerting is needed, configure GitHub Actions notifications or another external secret manager; never commit Telegram/chat tokens.
+
+## Auditor feedbackâ€” 2026-12-16T01:03:18Z
 
 - **standalone_momentum_harness** (`B_multiple_testing_gate`): insufficient DSR after cumulative trial adjustment. Evidence: `DSR 0.914 below 0.950 after exact cumulative N_trials=41`. Next: Lower effective N_trials by pre-registering parameter grids and reuse frozen validation splits; marginal Sharpe is indistinguishable from repeated-search noise.
 - **upstream_session1_signals** (`B_multiple_testing_gate`): in-sample to out-of-sample Sharpe decay. Evidence: `locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41)`. Next: Shorten signal half-life or add regime-conditional exposure caps; the in-sample edge does not survive walk-forward deployment.
@@ -115,7 +127,7 @@ The auditor appends structured, root-cause-oriented hypotheses here whenever a s
 ]
 ```
 
-## Auditor feedback — 2026-12-16T01:18:03Z
+## Auditor feedback â€” 2026-12-16T01:18:03Z
 
 - **standalone_momentum_harness** (`B_multiple_testing_gate`): insufficient DSR after cumulative trial adjustment. Evidence: `DSR 0.914 below 0.950 after exact cumulative N_trials=41`. Next: Lower effective N_trials by pre-registering parameter grids and reuse frozen validation splits; marginal Sharpe is indistinguishable from repeated-search noise.
 - **upstream_session1_signals** (`B_multiple_testing_gate`): in-sample to out-of-sample Sharpe decay. Evidence: `locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41)`. Next: Shorten signal half-life or add regime-conditional exposure caps; the in-sample edge does not survive walk-forward deployment.
@@ -228,7 +240,7 @@ The auditor appends structured, root-cause-oriented hypotheses here whenever a s
 ]
 ```
 
-## Auditor feedback — 2026-12-16T01:19:41Z
+## Auditor feedback â€” 2026-12-16T01:19:41Z
 
 - **standalone_momentum_harness** (`B_multiple_testing_gate`): insufficient DSR after cumulative trial adjustment. Evidence: `DSR 0.914 below 0.950 after exact cumulative N_trials=41`. Next: Lower effective N_trials by pre-registering parameter grids and reuse frozen validation splits; marginal Sharpe is indistinguishable from repeated-search noise.
 - **upstream_session1_signals** (`B_multiple_testing_gate`): in-sample to out-of-sample Sharpe decay. Evidence: `locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41)`. Next: Shorten signal half-life or add regime-conditional exposure caps; the in-sample edge does not survive walk-forward deployment.
