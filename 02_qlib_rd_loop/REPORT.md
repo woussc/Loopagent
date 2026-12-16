@@ -60,8 +60,8 @@ No candidate survived all mandated audit gates; consequently no evolved factor w
 
 - Input features after permutation pruning: 39 of 158
 - Kept evolved factors available to the model: 0
-- Walk-forward validation ensemble RankIC: 0.0164
-- Validation net Sharpe: 0.4687
+- Walk-forward validation ensemble RankIC: 0.0162
+- Validation net Sharpe: 0.4796
 - Holdout ensemble RankIC: 0.0098
 - Holdout net annualized return: 0.1258
 - Holdout net total return: 0.2658 vs benchmark 0.2548
@@ -77,13 +77,14 @@ These iterations were run only because the corrected holdout met the predeclared
 
 | iteration | variant | features | validation RankIC | validation net Sharpe |
 |---:|---|---:|---:|---:|
-| 1 | `top30_pruning_stronger_regularization` | 30 | 0.0111 | 0.3998 |
-| 2 | `top20_pruning_conservative_balanced_ensemble` | 20 | 0.0138 | 0.6385 |
+| 1 | `top30_pruning_stronger_regularization` | 30 | 0.0120 | 0.5604 |
+| 2 | `top20_pruning_conservative_balanced_ensemble` | 20 | 0.0142 | 0.6148 |
 
 ## Leakage and reproducibility controls
 
 - Factor expressions are statically rejected if they contain negative `Ref` lags or forward-fill tokens.
 - Validation decision rows are purged by the full two-session forward-label horizon before locked holdout, and final pre-holdout fitting uses the same purge cutoff.
+- Annual walk-forward validation refits embargo the two decision rows whose forward labels would cross each prediction-year cutoff.
 - Terminal rows with current features but unavailable future labels are retained for inference while excluded from fitting and label-based metrics.
 - Rolling factors use a pre-validation burn-in window; rows with non-finite values are dropped, never forward-filled.
 - Redundancy is controlled with Spearman correlation against previously accepted factors.
