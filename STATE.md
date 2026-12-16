@@ -7,8 +7,8 @@
 - Validation Sharpe: 1.640
 - Validation MaxDD: -7.08%
 - Validation annual one-way turnover: 23.05x
-- Trials completed in Session 1 vector loop: 36
-- Last commit hash: `ca62ef9`
+- Trials completed in Session 1 vector loop: 37
+- Last commit hash: `931e803`
 - Active branch: `session-1-autoresearch-vector`
 
 ## Active bottlenecks
@@ -23,11 +23,11 @@
 
 ## Next 5 untested hypotheses
 
-1. exploit best trial v1-trial-030: mutate max_weight 0.18125440023681755→0.15388515892012528, regime_vol_cap 0.38602752226808057→0.3807651879718708, trend_window 95→86
-2. exploit best trial v1-trial-030: mutate min_score -0.05436261304708333→-0.049455603771404615, regime_window 169→152, w_avwap 0.8700593072658516→0.8250228747551285
-3. exploit best trial v1-trial-030: mutate max_weight 0.18125440023681755→0.24351329433832983, vol_target 0.12→0.13326764796421592
-4. exploit best trial v1-trial-030: mutate min_score -0.05436261304708333→-0.10356408570236295, trend_window 95→90, vol_window 56→52
-5. exploit best trial v1-trial-030: mutate regime_window 169→126, vol_target 0.12→0.09910651893326407, w_trend 0.11410834324455751→0.2591797111042843
+1. exploit best trial v1-trial-030: mutate min_score -0.05436261304708333→-0.049455603771404615, regime_window 169→152, w_avwap 0.8700593072658516→0.8250228747551285
+2. exploit best trial v1-trial-030: mutate max_weight 0.18125440023681755→0.24351329433832983, vol_target 0.12→0.13326764796421592
+3. exploit best trial v1-trial-030: mutate min_score -0.05436261304708333→-0.10356408570236295, trend_window 95→90, vol_window 56→52
+4. exploit best trial v1-trial-030: mutate regime_window 169→126, vol_target 0.12→0.09910651893326407, w_trend 0.11410834324455751→0.2591797111042843
+5. exploit best trial v1-trial-030: mutate regime_strength 0.65→0.6346396513936656, trend_window 95→109, w_trend 0.11410834324455751→0.0
 
 ## Self-review checkpoint
 
