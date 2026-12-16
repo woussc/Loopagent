@@ -237,11 +237,18 @@ def run_stress_matrix(
     dead_bands: tuple[float, ...] = (0.0, 0.03, 0.06),
     write_artifacts: bool = True,
     strategy_spec: AdaptedStrategySpec | None = None,
+    ohlcv_path: str | Path | None = None,
 ) -> dict[str, Any]:
     root = Path(root).resolve()
     specs = load_approved_strategies(root / "03_auditor_skfolio/results/approved_strategies.json")
     spec = strategy_spec or specs[0]
-    frame = data_mod.generate_deterministic_ohlcv(rows=rows, seed=seed)
+    if ohlcv_path is not None:
+        frame = data_mod.load_ohlcv_parquet(Path(ohlcv_path).resolve())
+        data_source = str(ohlcv_path)
+    else:
+        frame = data_mod.generate_deterministic_ohlcv(rows=rows, seed=seed)
+        data_source = "synthetic_deterministic"
+    actual_rows = len(frame)
     experiments_path = root / "EXPERIMENTS.jsonl"
     report_path = root / "04_nautilus_exec/execution_stress_report.json"
 
@@ -305,7 +312,8 @@ def run_stress_matrix(
                         "latency_bars": case.latency_bars,
                         "order_type": "MARKET",
                         "seed": seed,
-                        "rows": rows,
+                        "rows": actual_rows,
+                        "data_source": data_source,
                         "run_id": run_id,
                     },
                     "metrics": metrics,
@@ -347,7 +355,8 @@ def run_stress_matrix(
                 "python_version": platform.python_version(),
                 "paper_only": True,
                 "deterministic_seed": seed,
-                "rows": rows,
+                "rows": actual_rows,
+                "data_source": data_source,
                 "data_hash": data_hash,
                 "strategy": spec.name,
                 "strategy_source": spec.source,
@@ -411,10 +420,17 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rows", type=int, default=120)
     parser.add_argument("--seed", type=int, default=734)
+    parser.add_argument("--ohlcv-parquet", default=None, help="optional path to real OHLCV parquet file")
     parser.add_argument("--no-write", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    report = run_stress_matrix(root=root, rows=args.rows, seed=args.seed, write_artifacts=not args.no_write)
+    report = run_stress_matrix(
+        root=root,
+        rows=args.rows,
+        seed=args.seed,
+        write_artifacts=not args.no_write,
+        ohlcv_path=args.ohlcv_parquet,
+    )
     print(json.dumps(_json_clean(report["summary"]), sort_keys=True))
     return 0
 

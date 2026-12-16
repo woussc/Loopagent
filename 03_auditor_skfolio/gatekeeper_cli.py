@@ -44,6 +44,7 @@ from data_adapter import (
     returns_from_panel,
 )
 from overfit_metrics import OverfitDecision, evaluate_overfit_gate, momentum_strategy_returns
+from qlib_audit import evaluate_upstream_qlib
 from upstream_audit import evaluate_upstream_session1
 
 RESULTS_DIR = MODULE_DIR / "results"
@@ -156,8 +157,16 @@ def run_track_b_overfit(
     n_trials: int,
     random_runs: int,
     upstream: dict | None = None,
+    signal_source: str = "auto",
 ) -> tuple[object, dict, dict]:
-    if upstream and upstream.get("signals_path") and upstream.get("experiments_path"):
+    if signal_source == "qlib":
+        audit_root = upstream["root"] if upstream and upstream.get("root") else REPO_ROOT
+        return evaluate_upstream_qlib(
+            root=audit_root,
+            n_trials=n_trials,
+            random_runs=random_runs,
+        )
+    if signal_source in ("auto", "vector") and upstream and upstream.get("signals_path") and upstream.get("experiments_path"):
         result = evaluate_upstream_session1(
             root=upstream["root"],
             signals_path=upstream["signals_path"],
@@ -168,6 +177,15 @@ def run_track_b_overfit(
             allow_network=upstream.get("allow_network", True),
         )
         return result.decision, result.artifacts, result.metadata
+    if signal_source == "auto" and upstream and upstream.get("root"):
+        qlib_val = Path(upstream["root"]) / "02_qlib_rd_loop/results/validation_qlib_backtest_report.csv"
+        qlib_ho = Path(upstream["root"]) / "02_qlib_rd_loop/results/holdout_qlib_backtest_report.csv"
+        if qlib_val.exists() and qlib_ho.exists():
+            return evaluate_upstream_qlib(
+                root=upstream["root"],
+                n_trials=n_trials,
+                random_runs=random_runs,
+            )
     candidate = momentum_strategy_returns(returns, lookback=63)
     decision, artifacts = evaluate_overfit_gate(returns, candidate, n_trials=n_trials, random_runs=random_runs)
     return decision, artifacts, {"mode": "standalone_public_etf_harness"}
@@ -514,6 +532,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--random-runs", type=int, default=500, help="random-entry null runs")
     parser.add_argument("--skip-pytest", action="store_true", help="skip external pytest invocation")
     parser.add_argument(
+        "--signal-source",
+        choices=("auto", "vector", "qlib"),
+        default="auto",
+        help="upstream signal source for Track B overfit audit (auto, vector, or qlib)",
+    )
+    parser.add_argument(
         "--audit-only",
         action="store_true",
         help="always exit zero after writing evidence; default is fail-closed when hard gates reject",
@@ -541,9 +565,11 @@ def main(argv: list[str] | None = None) -> int:
     metadata["materialized_branch_artifacts"] = [str(p) for p in materialized]
     metadata["harness_rows"] = len(returns)
     metadata["harness_assets"] = list(map(str, returns.columns))
-    upstream = None
+    upstream: dict[str, object] | None = None
     session1_signal = latest_session1_signal(discovery)
-    if session1_signal and selected_experiments_path and n_trials > 0:
+    if args.signal_source == "qlib":
+        upstream = {"root": root}
+    elif session1_signal and selected_experiments_path and n_trials > 0:
         upstream = {
             "root": root,
             "signals_path": session1_signal,
@@ -551,7 +577,12 @@ def main(argv: list[str] | None = None) -> int:
             "cache_dir": cache_dir / "upstream",
             "allow_network": not args.offline,
         }
-    metadata["upstream_audit_enabled"] = upstream is not None
+    elif args.signal_source == "auto":
+        upstream = {"root": root}
+    metadata["signal_source"] = args.signal_source
+    metadata["upstream_audit_enabled"] = upstream is not None and (
+        args.signal_source == "qlib" or bool(upstream.get("signals_path"))
+    )
     metadata["selected_session1_signal"] = str(session1_signal) if session1_signal else None
 
     # Tracks A/B/C run independently in a worker pool.  Each returns structured
@@ -577,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
             leakage = {"passed": True, "returncode": 0, "output_tail": "pytest skipped by CLI flag", "command": "skipped"}
         else:
             futures[pool.submit(run_track_a_leakage, root)] = "A_leakage"
-        futures[pool.submit(run_track_b_overfit, returns, n_trials, args.random_runs, upstream)] = "B_overfit"
+        futures[pool.submit(run_track_b_overfit, returns, n_trials, args.random_runs, upstream, args.signal_source)] = "B_overfit"
         futures[pool.submit(run_track_c_allocators, returns, args.quick)] = "C_allocators"
         for future in as_completed(futures):
             track = futures[future]
