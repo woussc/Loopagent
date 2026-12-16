@@ -7,8 +7,8 @@
 - Validation Sharpe: 1.640
 - Validation MaxDD: -7.08%
 - Validation annual one-way turnover: 23.05x
-- Trials completed in Session 1 vector loop: 39
-- Last commit hash: `3a9bc21`
+- Trials completed in Session 1 vector loop: 40
+- Last commit hash: `bf795d2`
 - Active branch: `session-1-autoresearch-vector`
 
 ## Active bottlenecks
@@ -23,15 +23,15 @@
 
 ## Next 5 untested hypotheses
 
-1. exploit best trial v1-trial-030: mutate min_score -0.05436261304708333→-0.10356408570236295, trend_window 95→90, vol_window 56→52
-2. exploit best trial v1-trial-030: mutate regime_window 169→126, vol_target 0.12→0.09910651893326407, w_trend 0.11410834324455751→0.2591797111042843
-3. exploit best trial v1-trial-030: mutate regime_strength 0.65→0.6346396513936656, trend_window 95→109, w_trend 0.11410834324455751→0.0
-4. exploit best trial v1-trial-030: mutate carry_lookback 141→92, regime_window 169→192, w_momentum 0.3412918886175622→0.34541503625255376
-5. exploit best trial v1-trial-030: mutate mom_lookback 86→109, top_n 6→7
+1. exploit best trial v1-trial-030: mutate regime_window 169→126, vol_target 0.12→0.09910651893326407, w_trend 0.11410834324455751→0.2591797111042843
+2. exploit best trial v1-trial-030: mutate regime_strength 0.65→0.6346396513936656, trend_window 95→109, w_trend 0.11410834324455751→0.0
+3. exploit best trial v1-trial-030: mutate carry_lookback 141→92, regime_window 169→192, w_momentum 0.3412918886175622→0.34541503625255376
+4. exploit best trial v1-trial-030: mutate mom_lookback 86→109, top_n 6→7
+5. exploit best trial v1-trial-030: mutate mom_lookback 86→125, rev_lookback 4→3, vol_window 56→51
 
 ## Self-review checkpoint
 
-No checkpoint reached yet.
+Checkpoint after 40 trials: 12 kept; dominant failures: harness empty-reason bug false rejection (corrected at trial 16) (15x); validation Sharpe 1.508 did not improve incumbent 1.616 (1x); validation Sharpe 1.523 did not improve incumbent 1.584 (1x); validation Sharpe 1.536 did not improve incumbent 1.625 (1x); validation Sharpe 1.538 did not improve incumbent 1.616 (1x).
 
 ## Locked holdout control
 
