@@ -10,7 +10,7 @@ on:
         required: true
         default: "1"
       llm_provider:
-        description: Proposal provider
+        description: Proposal provider (use the local CLI for Ollama; hosted runners have no Ollama server)
         required: true
         default: none
         type: choice
@@ -19,7 +19,6 @@ on:
           - gemini
           - openai
           - anthropic
-          - ollama
       run_factor_evolution:
         description: Build public data and execute the factor-evolution smoke loop
         required: true
