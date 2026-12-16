@@ -1,0 +1,149 @@
+{
+  "allocator_audits": {
+    "distributionally_robust_cvar": {
+      "allocator": "distributionally_robust_cvar",
+      "annualized_return": 0.08479806221413037,
+      "annualized_volatility": 0.07947396206670844,
+      "average_leverage": 0.8410739127106998,
+      "cost_drag_annualized": 0.000270628994426772,
+      "cpcv_path_sharpes": [
+        0.8385375253875462,
+        0.8385375253444106,
+        0.8385375253835823,
+        0.8385375254417953
+      ],
+      "crisis_2020_sharpe": 0.7627714418931166,
+      "crisis_2022_sharpe": -1.7507897594396409,
+      "cvar_95": -0.012119921743602859,
+      "diagnostics": [
+        "crisis regime weakness: 2020 Sharpe 0.76, 2022 Sharpe -1.75"
+      ],
+      "max_drawdown": -0.13735854583268614,
+      "net_sharpe_after_cost": 1.066991754393131,
+      "passed": true,
+      "sharpe": 1.066991754393131,
+      "synthetic_factor_shock_cvar_95": 0.0,
+      "synthetic_stress_cvar_95": 0.0,
+      "turnover_annualized": 0.541257988853544
+    },
+    "hierarchical_risk_parity": {
+      "allocator": "hierarchical_risk_parity",
+      "annualized_return": 0.02734220269309833,
+      "annualized_volatility": 0.01639835077169082,
+      "average_leverage": 0.7895791583166333,
+      "cost_drag_annualized": 0.00028376430184403,
+      "cpcv_path_sharpes": [
+        1.8023908583173125,
+        1.9317904541818078,
+        1.8718511130726505,
+        1.9736271736059277
+      ],
+      "crisis_2020_sharpe": 4.6706350501512395,
+      "crisis_2022_sharpe": 0.0,
+      "cvar_95": -0.0023510460411648006,
+      "diagnostics": [],
+      "max_drawdown": -0.016234506133072313,
+      "net_sharpe_after_cost": 1.667375157037155,
+      "passed": true,
+      "sharpe": 1.667375157037155,
+      "synthetic_factor_shock_cvar_95": -0.00239942725417953,
+      "synthetic_stress_cvar_95": -0.002405465267983073,
+      "turnover_annualized": 0.56752860368806
+    },
+    "inverse_volatility": {
+      "allocator": "inverse_volatility",
+      "annualized_return": 0.04227737382444081,
+      "annualized_volatility": 0.032791926671794785,
+      "average_leverage": 0.850345144061864,
+      "cost_drag_annualized": 0.0004399005970632274,
+      "cpcv_path_sharpes": [
+        1.2036689651411119,
+        1.2513620794272764,
+        1.1476667965981837,
+        1.206684603360984
+      ],
+      "crisis_2020_sharpe": 2.0432464472363283,
+      "crisis_2022_sharpe": -2.1720426094052026,
+      "cvar_95": -0.004744435035873154,
+      "diagnostics": [
+        "crisis regime weakness: 2020 Sharpe 2.04, 2022 Sharpe -2.17"
+      ],
+      "max_drawdown": -0.06857374159263485,
+      "net_sharpe_after_cost": 1.2892616602733717,
+      "passed": true,
+      "sharpe": 1.2892616602733717,
+      "synthetic_factor_shock_cvar_95": -0.004846086828450921,
+      "synthetic_stress_cvar_95": -0.00471308289731152,
+      "turnover_annualized": 0.8798011941264547
+    },
+    "nested_clusters_cvar": {
+      "allocator": "nested_clusters_cvar",
+      "annualized_return": 0.02542800711542505,
+      "annualized_volatility": 0.013139447599562988,
+      "average_leverage": 0.7946375504307569,
+      "cost_drag_annualized": 0.0003275624774483394,
+      "cpcv_path_sharpes": [
+        2.3103226424185936,
+        2.3244461417838584,
+        2.3606769136713504,
+        2.2958154652269274
+      ],
+      "crisis_2020_sharpe": 2.7085105553860522,
+      "crisis_2022_sharpe": 0.0,
+      "cvar_95": -0.0018669184047271168,
+      "diagnostics": [],
+      "max_drawdown": -0.013217241087674747,
+      "net_sharpe_after_cost": 1.9352417156616828,
+      "passed": true,
+      "sharpe": 1.9352417156616828,
+      "synthetic_factor_shock_cvar_95": -0.0017880502417959604,
+      "synthetic_stress_cvar_95": -0.001800122421856451,
+      "turnover_annualized": 0.6551249548966788
+    }
+  },
+  "approved_count": 0,
+  "approved_strategies": [],
+  "generated_at": "2026-12-15T16:27:17Z",
+  "leakage_gate": {
+    "command": "C:\\Program Files\\Python313\\python.exe -m pytest C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\tests -q",
+    "output_tail": ".............                                                            [100%]\n13 passed in 2.74s\n",
+    "passed": true,
+    "returncode": 0
+  },
+  "metadata": {
+    "artifact_discovery": {
+      "experiments": "C:\\Users\\Administrator\\repos\\Loopagent\\EXPERIMENTS.jsonl",
+      "ml_signals_v2": null,
+      "signals_v1": null
+    },
+    "harness_assets": [
+      "GLD",
+      "IEF",
+      "QQQ",
+      "SHY",
+      "SPY",
+      "TLT"
+    ],
+    "harness_rows": 2249,
+    "n_trials_exact": 0,
+    "price_provenance": "public-etf-cache",
+    "signal_adapters": []
+  },
+  "overfit_gate": {
+    "dsr": 0.9539260778696461,
+    "is_sharpe": 0.8835388056095026,
+    "n_trials": 0,
+    "oos_sharpe": 1.0243557957932587,
+    "passed": false,
+    "pbo": 0.9285714285714286,
+    "random_null_percentile": 0.936,
+    "random_null_sharpe_mean": 0.7879278706617784,
+    "random_null_sharpe_p95": 1.0415640074219956,
+    "reasons": [
+      "PBO 0.929 above 0.300 across CPCV paths"
+    ],
+    "retention_ratio": 1.1593783875588968
+  },
+  "started_at": "2026-12-15T16:26:32Z",
+  "track_errors": {}
+}

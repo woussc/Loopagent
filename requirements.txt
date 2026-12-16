@@ -1,10 +1,12 @@
-numpy>=1.26
-pandas>=2.1
+nautilus_trader==2.0.0rc11
+pandas>=2.1,<4
+numpy>=1.26,<3
 scipy>=1.11
 scikit-learn>=1.4
 skfolio>=0.10
-pyarrow>=14
-pytest>=8
+pyarrow>=14,<27
+pytest>=8,<10
+pydantic>=2.14,<3
 yfinance>=0.2.40
 vectorbt>=0.28
 quantstats>=0.0.64

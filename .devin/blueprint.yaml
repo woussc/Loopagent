@@ -8,6 +8,15 @@ knowledge:
   - name: data-smoke
     contents: |
       python 01_autoresearch_vector/data_loader.py
-  - name: research-loop
+  - name: research-loop-smoke
     contents: |
-      python 01_autoresearch_vector/research_loop.py --iterations 15
+      python -m 01_autoresearch_vector.run_loop --iterations 0 --llm-provider none
+  - name: test
+    contents: |
+      python -m pytest -q
+  - name: execution verifier
+    contents: |
+      python -m 04_nautilus_exec.execution_verifier --rows 120
+  - name: orchestrator dry run
+    contents: |
+      python orchestrator/autonomous_runner.py

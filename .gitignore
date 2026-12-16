@@ -9,3 +9,9 @@ __pycache__/
 02_qlib_rd_loop/results/HOLDOUT_LOCK
 run.log
 /tmp/loop_*
+*.py[cod]
+.pytest_cache/
+.cache/
+tmp/
+*.tmp
+04_nautilus_exec/artifacts/catalog/
