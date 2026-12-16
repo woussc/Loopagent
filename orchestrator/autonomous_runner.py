@@ -703,11 +703,15 @@ def run_once(
         result["candidate_metrics"] = report_gate_metrics(candidate_report)
         improved = candidate_improved(baseline_report, candidate_report)
         result["improved"] = improved
-        if improved:
+        full_tests = run_command([sys.executable, "-m", "pytest", "-q"], root, timeout=240)
+        result["full_tests"] = asdict(full_tests)
+        tests_passed = full_tests.returncode == 0
+        result["verification_passed"] = tests_passed
+        if improved and tests_passed:
             result["action"] = "winner"
         else:
             result["action"] = "discarded"
-            result["discard_reason"] = "candidate_not_improved"
+            result["discard_reason"] = "full_tests_failed" if not tests_passed else "candidate_not_improved"
         update_state(root, result)
         round_status = {
             "experiment_id": f"auto-loop-{run_id}-round-status",
@@ -722,19 +726,11 @@ def run_once(
         }
         with (root / "EXPERIMENTS.jsonl").open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(json.dumps(round_status, sort_keys=True) + "\n")
-
-        ledger = run_command([sys.executable, "orchestrator/verify_experiments.py", "EXPERIMENTS.jsonl"], root, timeout=60)
-        result["ledger_verification"] = asdict(ledger)
-        if ledger.returncode != 0:
+        final_ledger = run_command([sys.executable, "orchestrator/verify_experiments.py", "EXPERIMENTS.jsonl"], root, timeout=60)
+        result["ledger_verification"] = asdict(final_ledger)
+        if final_ledger.returncode != 0:
             result["action"] = "discarded"
             result["discard_reason"] = "experiment_ledger_invalid"
-            return result
-
-        full_tests = run_command([sys.executable, "-m", "pytest", "-q"], root, timeout=240)
-        result["full_tests"] = asdict(full_tests)
-        if full_tests.returncode != 0:
-            result["action"] = "discarded"
-            result["discard_reason"] = "full_tests_failed"
             return result
 
         candidate_paths = [TARGET_REL, Path("04_nautilus_exec/execution_stress_report.json"), Path("04_nautilus_exec/REPORT.md")]
@@ -751,7 +747,7 @@ def run_once(
         if push:
             push_evidence_branch(root, evidence_lease_tip, result)
 
-        if improved:
+        if improved and tests_passed:
             for rel, content in candidate_contents.items():
                 (root / rel).write_bytes(content)
             git(root, "add", str(TARGET_REL), "04_nautilus_exec/execution_stress_report.json", "04_nautilus_exec/REPORT.md")
@@ -761,7 +757,7 @@ def run_once(
         if push:
             git(root, "push", "-u", "origin", branch)
             result["pushed"] = True
-        if create_pr and improved:
+        if create_pr and result["action"] == "winner":
             result["pr_url"] = open_pr(root, branch, result)
             if os.environ.get("ENABLE_AUTO_MERGE") == "true" and os.environ.get("GITHUB_ACTIONS") == "true":
                 result["merged_pr"] = merge_pr(root, str(result["pr_url"]), str(result["commit"]))
