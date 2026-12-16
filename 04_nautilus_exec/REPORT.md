@@ -1,7 +1,8 @@
 # NautilusTrader Execution Stress Report
 
-Generated: `2026-12-15T16:50:18.877231+00:00`
+Generated: `2026-12-16T00:39:21.567770+00:00`
 NautilusTrader: `2.0.0rc11` (paper-only, deterministic seed 734)
+Summary: DSR `0.939142`, PBO `0.000000`, trials `9`
 
 The inspected upstream `03_auditor_skfolio/results/approved_strategies.json` artifact has an empty `approved_strategies` array, so the verified fallback volatility-targeted long/cash momentum adapter was used.
 

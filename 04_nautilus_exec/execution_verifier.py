@@ -100,6 +100,27 @@ def equity_sharpe(equity_curve: list[dict[str, float | int]]) -> float:
     return vectorized.annualized_sharpe(returns)
 
 
+def equity_return_moments(equity_curve: list[dict[str, float | int]]) -> dict[str, float | int]:
+    if len(equity_curve) < 3:
+        return {"return_count": 0, "skewness": 0.0, "kurtosis": 3.0}
+    equity = pd.Series([float(x["equity"]) for x in equity_curve], dtype=float)
+    returns = [float(x) for x in equity.pct_change().replace([math.inf, -math.inf], math.nan).dropna()]
+    if len(returns) < 2:
+        return {"return_count": len(returns), "skewness": 0.0, "kurtosis": 3.0}
+    mean = sum(returns) / len(returns)
+    centered = [x - mean for x in returns]
+    m2 = sum(x * x for x in centered) / len(centered)
+    if m2 <= 0.0:
+        return {"return_count": len(returns), "skewness": 0.0, "kurtosis": 3.0}
+    m3 = sum(x**3 for x in centered) / len(centered)
+    m4 = sum(x**4 for x in centered) / len(centered)
+    return {
+        "return_count": len(returns),
+        "skewness": _finite(m3 / (m2 ** 1.5)),
+        "kurtosis": max(1.0, _finite(m4 / (m2 * m2))),
+    }
+
+
 def run_event_backtest(
     bars: list,
     spec: AdaptedStrategySpec,
@@ -145,12 +166,16 @@ def run_event_backtest(
     turnover_notional = sum(abs(float(f["quantity"]) * float(f["price"])) for f in strategy.fill_log)
     commissions = sum(float(f["commission"]) for f in strategy.fill_log)
     ending_equity = float(strategy.equity_curve[-1]["equity"]) if strategy.equity_curve else STARTING_CASH
+    moments = equity_return_moments(strategy.equity_curve)
     return {
         "case": case.name,
         "dead_band": float(dead_band),
         "event_sharpe": _finite(event_sharpe),
         "ending_equity": ending_equity,
         "total_return": ending_equity / STARTING_CASH - 1.0,
+        "return_count": moments["return_count"],
+        "skewness": moments["skewness"],
+        "kurtosis": moments["kurtosis"],
         "orders": total_orders,
         "fills": len(strategy.fill_log),
         "turnover_notional": turnover_notional,
@@ -296,7 +321,10 @@ def run_stress_matrix(
                 "iterations": iterations,
             }
 
-        all_sharpes = [x["event_sharpe"] for case in cases.values() for x in case["iterations"]]
+        all_iterations = [x for case in cases.values() for x in case["iterations"]]
+        all_sharpes = [x["event_sharpe"] for x in all_iterations]
+        best_iteration = max(all_iterations, key=lambda x: x["event_sharpe"], default={})
+        best_sharpe = max(all_sharpes, default=0.0)
         report = {
             "metadata": {
                 "generated_utc": datetime.now(UTC).isoformat(),
@@ -313,7 +341,15 @@ def run_stress_matrix(
             "vectorized_reference": ref,
             "stress_cases": cases,
             "summary": {
-                "best_sharpe": max(all_sharpes, default=0.0),
+                "best_sharpe": best_sharpe,
+                "dsr": audit_mod.deflated_sharpe_ratio(
+                    best_sharpe,
+                    all_sharpes,
+                    int(best_iteration.get("return_count", 0) or 0),
+                    float(best_iteration.get("skewness", 0.0) or 0.0),
+                    float(best_iteration.get("kurtosis", 3.0) or 3.0),
+                ),
+                "n_trials": len(all_sharpes),
                 "max_sharpe_decay": max((x["sharpe_decay"] for case in cases.values() for x in case["iterations"]), default=0.0),
                 "min_sharpe_decay": min((x["sharpe_decay"] for case in cases.values() for x in case["iterations"]), default=0.0),
                 "pbo": audit_mod.probability_of_backtest_overfitting(all_sharpes),
@@ -332,6 +368,7 @@ def write_execution_report(path: str | Path, report: dict[str, Any]) -> None:
         "",
         f"Generated: `{report['metadata']['generated_utc']}`",
         f"NautilusTrader: `{report['metadata']['nautilus_trader_version']}` (paper-only, deterministic seed {report['metadata']['deterministic_seed']})",
+        f"Summary: DSR `{report['summary'].get('dsr', 0.0):.6f}`, PBO `{report['summary'].get('pbo', 1.0):.6f}`, trials `{report['summary'].get('n_trials', 0)}`",
         "",
         "The inspected upstream `03_auditor_skfolio/results/approved_strategies.json` artifact has an empty `approved_strategies` array, so the verified fallback volatility-targeted long/cash momentum adapter was used.",
         "",

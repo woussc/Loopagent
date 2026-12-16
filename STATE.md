@@ -17,6 +17,7 @@ Source: `04_nautilus_exec/execution_stress_report.json` generated from determini
 - Vectorized reference Sharpe: `2.183450065862034`
 - Best event-driven Sharpe: `2.2049234546241356`
 - PBO proxy: `0.0`
+- DSR proxy: `0.9391417534787077` across the 9 trials in the current verifier batch
 - Best dead-band by case: `0.06` for all three friction cases
 - Best Sharpe by case:
   - `0_tick_baseline`: `2.2049234546241356`
@@ -35,8 +36,8 @@ Current target helper: Sharpe `>= 0.8`, PBO `<= 0.5`.
 
 ## Operational status
 
-- `pytest`: 24 tests passed locally after autonomy/orchestrator hardening.
-- `EXPERIMENTS.jsonl`: 9 execution iterations recorded, one per stress-case/dead-band combination.
+- `pytest`: 25 tests passed locally after autonomy/orchestrator hardening and DSR instrumentation.
+- `EXPERIMENTS.jsonl`: 18 execution iterations recorded across two append-only stress-matrix runs.
 - Risk audit JSONL files: persisted under `04_nautilus_exec/artifacts/risk_audits/`.
 - GitHub watchdog: ready; weekly Devin spawning activates only when `DEVIN_API_KEY` secret and `DEVIN_ORG_ID` variable are configured and the workflow is merged to `main`.
 - Optional auto-merge: guarded by repository variable `ENABLE_AUTO_MERGE=true`, restricted to same-repository Devin-authored PRs, and blocked unless `verify-loop` passes and literal `PAPER_ONLY = True` is verified.

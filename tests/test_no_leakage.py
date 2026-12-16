@@ -45,3 +45,10 @@ def test_pbo_proxy_and_target_gate():
     assert audit.probability_of_backtest_overfitting([1, -1, 0, 2]) == 0.5
     assert audit.target_status({"sharpe": 0.9, "pbo": 0.4})["targets_met"] is True
     assert audit.target_status({"sharpe": 0.9, "pbo": 0.9})["targets_met"] is False
+
+
+def test_deflated_sharpe_ratio_is_conservative_and_bounded():
+    assert audit.deflated_sharpe_ratio(2.0, [2.0], 120) == 0.0
+    high = audit.deflated_sharpe_ratio(2.0, [2.0] * 9, 120)
+    low = audit.deflated_sharpe_ratio(0.1, [0.1] * 9, 120)
+    assert 0.0 <= low < high <= 1.0
