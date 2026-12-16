@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from data_adapter import ETF_UNIVERSE, ArtifactDiscovery, clear_materialized_artifacts, download_asset_ohlcv, download_public_etf_ohlcv, latest_session1_signal, load_signal_parquet, market_data_for_index, trusted_artifact_ref
 from loop_runner import build_gatekeeper_command, extract_json_payload
 from upstream_audit import reviewed_candidate_spec, validate_upstream_market_data
-from gatekeeper_cli import signal_adapter_errors, strategy_gate_approved
+from gatekeeper_cli import invalid_overfit_decision, signal_adapter_errors, strategy_gate_approved, write_report
 
 
 def artifact_with_epoch(path: Path, epoch: int) -> Path:
@@ -236,3 +236,14 @@ def test_upstream_market_data_validation_rejects_partial_or_synthetic() -> None:
         raise AssertionError("synthetic upstream market data must fail closed")
 
     validate_upstream_market_data(complete, ["AAA", "BBB"], "asset-yfinance")
+
+
+def test_invalid_overfit_report_suppresses_placeholder_metrics(tmp_path: Path) -> None:
+    overfit = invalid_overfit_decision(41, "missing authenticated OHLCV for BBB")
+    report = tmp_path / "report.md"
+    write_report(report, {}, {"passed": True}, overfit, {}, {}, [])
+    text = report.read_text(encoding="utf-8")
+    assert "Multiple-testing gate: **ERROR**" in text
+    assert "placeholder scores are suppressed" in text
+    assert "Deflated Sharpe Ratio" not in text
+    assert overfit.valid is False

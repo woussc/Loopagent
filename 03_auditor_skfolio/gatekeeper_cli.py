@@ -43,7 +43,7 @@ from data_adapter import (
     read_experiment_count,
     returns_from_panel,
 )
-from overfit_metrics import evaluate_overfit_gate, momentum_strategy_returns
+from overfit_metrics import OverfitDecision, evaluate_overfit_gate, momentum_strategy_returns
 from upstream_audit import evaluate_upstream_session1
 
 RESULTS_DIR = MODULE_DIR / "results"
@@ -88,6 +88,23 @@ def run_track_a_leakage(root: Path) -> dict:
         "output_tail": proc.stdout[-4000:],
         "command": " ".join(cmd),
     }
+
+
+def invalid_overfit_decision(n_trials: int, error: str) -> OverfitDecision:
+    return OverfitDecision(
+        dsr=0.0,
+        pbo=1.0,
+        is_sharpe=0.0,
+        oos_sharpe=0.0,
+        retention_ratio=0.0,
+        random_null_sharpe_p95=0.0,
+        random_null_sharpe_mean=0.0,
+        random_null_percentile=0.0,
+        n_trials=n_trials,
+        passed=False,
+        reasons=["track B internal error: " + error[-300:]],
+        valid=False,
+    )
 
 
 def load_harness(root: Path, start: str, end: str | None, offline: bool = False) -> tuple[pd.DataFrame, dict]:
@@ -350,6 +367,11 @@ def update_state(
     original = path.read_text(encoding="utf-8") if path.exists() else "# Loopagent State\n"
     marker = "## Latest auditor diagnosis"
     head = original.split(marker)[0].rstrip() if marker in original else original.rstrip()
+    overfit_status = (
+        f"`{'PASS' if overfit.passed else 'FAIL'}`; DSR `{overfit.dsr:.3f}`, PBO `{overfit.pbo:.3f}`, retention `{overfit.retention_ratio:.1%}`, N_trials `{overfit.n_trials}`"
+        if overfit.valid
+        else "`ERROR`; no valid strategy backtest metrics"
+    )
     lines = [
         head,
         "",
@@ -357,13 +379,15 @@ def update_state(
         "",
         f"- Last run: `{utc_now()}`",
         f"- Track A leakage red-team: `{'PASS' if leakage.get('passed') else 'FAIL'}`",
-        f"- Track B overfit gate: `{'PASS' if overfit.passed else 'FAIL'}`; DSR `{overfit.dsr:.3f}`, PBO `{overfit.pbo:.3f}`, retention `{overfit.retention_ratio:.1%}`, N_trials `{overfit.n_trials}`",
+        f"- Track B overfit gate: {overfit_status}",
         f"- Track C allocator loop: globally approved `{', '.join(approved) if approved else 'none'}`; clean allocator diagnostics `{', '.join(clean) if clean else 'none'}`; flagged `{', '.join(flagged) if flagged else 'none'}`",
         f"- Data provenance: `{metadata.get('overfit_track', {}).get('market_data_provenance', metadata.get('price_provenance', 'unknown'))}`",
         "",
         "### Root-cause feedback for future loops",
     ]
-    if overfit.reasons:
+    if not overfit.valid:
+        lines.append("- Overfit gate infrastructure/data error: no valid strategy evidence; fix the auditor input before issuing strategy remediation.")
+    elif overfit.reasons:
         for reason in overfit.reasons:
             lines.append(f"- Overfit gate rejection: {reason}")
     else:
@@ -404,7 +428,7 @@ def write_report(
         "## Executive verdict",
         "",
         f"- Leakage red-team: **{'PASS' if leakage.get('passed') else 'FAIL'}**",
-        f"- Multiple-testing gate: **{'PASS' if overfit.passed else 'FAIL'}**",
+        f"- Multiple-testing gate: **{'PASS' if overfit.passed else ('FAIL' if overfit.valid else 'ERROR')}**",
         f"- Approved strategies: **{len(approved)}**",
         "",
         "## Artifact discovery",
@@ -415,17 +439,22 @@ def write_report(
         "",
         "## Track B — overfit gate",
         "",
-        "| Metric | Value | Threshold | Verdict |",
-        "|---|---:|---:|---|",
-        f"| Deflated Sharpe Ratio | {overfit.dsr:.4f} | >= 0.950 | {'PASS' if overfit.dsr >= 0.95 else 'FAIL'} |",
-        f"| Probability of Backtest Overfitting | {overfit.pbo:.4f} | <= 0.300 | {'PASS' if overfit.pbo <= 0.30 else 'FAIL'} |",
-        f"| OOS/IS Sharpe retention | {overfit.retention_ratio:.2%} | >= 50% | {'PASS' if overfit.retention_ratio >= 0.5 else 'FAIL'} |",
-        f"| Random-entry null percentile | {overfit.random_null_percentile:.2%} | diagnostic | INFO |",
-        f"| Random-entry null p95 Sharpe | {overfit.random_null_sharpe_p95:.3f} | diagnostic | INFO |",
-        "",
-        "### PBO split details",
-        "",
     ]
+    if overfit.valid:
+        lines.extend(
+            [
+                "| Metric | Value | Threshold | Verdict |",
+                "|---|---:|---:|---|",
+                f"| Deflated Sharpe Ratio | {overfit.dsr:.4f} | >= 0.950 | {'PASS' if overfit.dsr >= 0.95 else 'FAIL'} |",
+                f"| Probability of Backtest Overfitting | {overfit.pbo:.4f} | <= 0.300 | {'PASS' if overfit.pbo <= 0.30 else 'FAIL'} |",
+                f"| OOS/IS Sharpe retention | {overfit.retention_ratio:.2%} | >= 50% | {'PASS' if overfit.retention_ratio >= 0.5 else 'FAIL'} |",
+                f"| Random-entry null percentile | {overfit.random_null_percentile:.2%} | diagnostic | INFO |",
+                f"| Random-entry null p95 Sharpe | {overfit.random_null_sharpe_p95:.3f} | diagnostic | INFO |",
+            ]
+        )
+    else:
+        lines.append("No valid strategy backtest metrics: track B failed before evaluation, so placeholder scores are suppressed.")
+    lines.extend(["", "### PBO split details", ""])
     details = overfit_artifacts.get("pbo_details", pd.DataFrame())
     if not details.empty:
         lines.append(details.reset_index().to_markdown(index=False))
@@ -569,21 +598,7 @@ def main(argv: list[str] | None = None) -> int:
         leakage = {"passed": False, "returncode": 99, "output_tail": track_errors.get("A_leakage", "track missing"), "command": "failed"}
     if overfit is None:
         # Preserve fail-closed behavior if metrics construction itself fails.
-        from overfit_metrics import OverfitDecision
-
-        overfit = OverfitDecision(
-            dsr=0.0,
-            pbo=1.0,
-            is_sharpe=0.0,
-            oos_sharpe=0.0,
-            retention_ratio=0.0,
-            random_null_sharpe_p95=0.0,
-            random_null_sharpe_mean=0.0,
-            random_null_percentile=0.0,
-            n_trials=n_trials,
-            passed=False,
-            reasons=["track B internal error: " + track_errors.get("B_overfit", "unknown")[-300:]],
-        )
+        overfit = invalid_overfit_decision(n_trials, track_errors.get("B_overfit", "unknown"))
     if not allocator_audits:
         track_errors.setdefault("C_allocators", "no allocator audits completed")
     metadata["overfit_track"] = overfit_metadata
@@ -603,7 +618,9 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     rejection_entries = classify_rejections(overfit, allocator_audits, leakage)
-    remediation_directives = build_zero_approval_remediation_directives(overfit, leakage) if not approved else []
+    if not overfit.valid:
+        rejection_entries = [entry for entry in rejection_entries if entry.get("track") != "B_multiple_testing_gate"]
+    remediation_directives = build_zero_approval_remediation_directives(overfit, leakage) if not approved and overfit.valid else []
     append_next_hypotheses(rejection_entries, root / "NEXT_HYPOTHESES.md", directives=remediation_directives)
     update_state(root / "STATE.md", overfit, allocator_audits, leakage, metadata)
 
@@ -638,23 +655,28 @@ def main(argv: list[str] | None = None) -> int:
         approved,
     )
 
-    append_experiment(
-        root_experiments_path,
-        {
-            "experiment_id": f"auditor_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
-            "session": "session-3-auditor-skfolio",
-            "timestamp": utc_now(),
-            "event": "hostile_audit_completed",
-            "n_trials": n_trials,
-            "dsr": overfit.dsr,
-            "pbo": overfit.pbo,
-            "oos_sharpe": overfit.oos_sharpe,
-            "is_sharpe": overfit.is_sharpe,
-            "approved_count": len(approved),
-            "leakage_passed": bool(leakage.get("passed", False)),
-            "rejection_count": len(rejection_entries),
-        },
-    )
+    experiment_row = {
+        "experiment_id": f"auditor_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
+        "session": "session-3-auditor-skfolio",
+        "timestamp": utc_now(),
+        "event": "hostile_audit_completed",
+        "n_trials": n_trials,
+        "approved_count": len(approved),
+        "leakage_passed": bool(leakage.get("passed", False)),
+        "rejection_count": len(rejection_entries),
+    }
+    if overfit.valid:
+        experiment_row.update(
+            {
+                "dsr": overfit.dsr,
+                "pbo": overfit.pbo,
+                "oos_sharpe": overfit.oos_sharpe,
+                "is_sharpe": overfit.is_sharpe,
+            }
+        )
+    else:
+        experiment_row["overfit_error"] = track_errors.get("B_overfit", "track B did not produce valid metrics")[-500:]
+    append_experiment(root_experiments_path, experiment_row)
     hard_gates_passed = bool(leakage.get("passed", False)) and bool(overfit.passed) and not track_errors
     verdict = {
         "schema_version": 1,

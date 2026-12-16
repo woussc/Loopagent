@@ -36,6 +36,7 @@ class OverfitDecision:
     n_trials: int
     passed: bool
     reasons: list[str]
+    valid: bool = True
 
     def as_dict(self) -> dict:
         return asdict(self)
