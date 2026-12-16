@@ -23,7 +23,7 @@
 
 ## Latest auditor diagnosis
 
-- Last run: `2026-12-16T01:03:18Z`
+- Last run: `2026-12-16T01:19:41Z`
 - Track A leakage red-team: `PASS`
 - Track B overfit gate: `FAIL`; DSR `0.914`, PBO `0.286`, retention `-37.1%`, N_trials `41`
 - Track C allocator loop: globally approved `none`; clean allocator diagnostics `hierarchical_risk_parity, nested_clusters_cvar`; flagged `inverse_volatility, distributionally_robust_cvar`

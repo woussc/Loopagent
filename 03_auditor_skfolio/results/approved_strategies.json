@@ -2,111 +2,111 @@
   "allocator_audits": {
     "distributionally_robust_cvar": {
       "allocator": "distributionally_robust_cvar",
-      "annualized_return": 0.08313120455817712,
-      "annualized_volatility": 0.07834831259532453,
-      "average_leverage": 0.840693207506977,
-      "cost_drag_annualized": 0.00038265216810008467,
+      "annualized_return": 0.08317289526360336,
+      "annualized_volatility": 0.07836785141753694,
+      "average_leverage": 0.8411143406088969,
+      "cost_drag_annualized": 0.00038284395213349304,
       "cpcv_path_sharpes": [
-        0.8106002935591525,
-        0.8106002935115225,
-        0.8106002935375011,
-        0.8106002936050993
+        0.838537882216133,
+        0.8385378821730011,
+        0.838537882212175,
+        0.8385378822700352
       ],
-      "crisis_2020_sharpe": 0.6601197035690999,
-      "crisis_2022_sharpe": -1.7805969553935053,
-      "cvar_95": -0.012012970872047082,
+      "crisis_2020_sharpe": 0.6601200288940723,
+      "crisis_2022_sharpe": -1.780594514838546,
+      "cvar_95": -0.012012965353328376,
       "diagnostics": [
         "crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78"
       ],
-      "max_drawdown": -0.13735196979825337,
-      "net_sharpe_after_cost": 1.0610465216724785,
+      "max_drawdown": -0.13735194286417118,
+      "net_sharpe_after_cost": 1.0613139668773817,
       "passed": true,
-      "sharpe": 1.0610465216724785,
+      "sharpe": 1.0613139668773817,
       "synthetic_factor_shock_cvar_95": 0.0,
       "synthetic_stress_cvar_95": 0.0,
-      "turnover_annualized": 0.7653043362001695
+      "turnover_annualized": 0.7656879042669862
     },
     "hierarchical_risk_parity": {
       "allocator": "hierarchical_risk_parity",
-      "annualized_return": 0.02731770342788092,
-      "annualized_volatility": 0.016396460720902038,
-      "average_leverage": 0.7897020267588073,
-      "cost_drag_annualized": 0.00028353364578493934,
+      "annualized_return": 0.027257292187925417,
+      "annualized_volatility": 0.016399721777364193,
+      "average_leverage": 0.7895966659930218,
+      "cost_drag_annualized": 0.00028367644108616023,
       "cpcv_path_sharpes": [
-        1.8046313366340208,
-        1.8522692711850528,
-        1.8720796316542432,
-        1.977012608271494
+        1.8024161496795443,
+        1.9318055179179692,
+        1.8718682713412265,
+        1.9736473943181354
       ],
-      "crisis_2020_sharpe": 4.579560565116451,
+      "crisis_2020_sharpe": 4.579642938951883,
       "crisis_2022_sharpe": 0.0,
-      "cvar_95": -0.0023513067842905956,
+      "cvar_95": -0.002351331071345423,
       "diagnostics": [],
-      "max_drawdown": -0.016260708602665153,
-      "net_sharpe_after_cost": 1.6660731784059104,
+      "max_drawdown": -0.016261331887386654,
+      "net_sharpe_after_cost": 1.6620582079354207,
       "passed": true,
-      "sharpe": 1.6660731784059104,
-      "synthetic_factor_shock_cvar_95": -0.0024016428926833203,
-      "synthetic_stress_cvar_95": -0.0024076624195166645,
-      "turnover_annualized": 0.5670672915698787
+      "sharpe": 1.6620582079354207,
+      "synthetic_factor_shock_cvar_95": -0.002399417983811665,
+      "synthetic_stress_cvar_95": -0.0024054560788688228,
+      "turnover_annualized": 0.5673528821723205
     },
     "inverse_volatility": {
       "allocator": "inverse_volatility",
-      "annualized_return": 0.041712115129124094,
-      "annualized_volatility": 0.032537214595504085,
-      "average_leverage": 0.8504357582978983,
-      "cost_drag_annualized": 0.00045073579166755536,
+      "annualized_return": 0.04174513788955055,
+      "annualized_volatility": 0.032545079954419256,
+      "average_leverage": 0.8503602416827981,
+      "cost_drag_annualized": 0.00045096744597620365,
       "cpcv_path_sharpes": [
-        1.1798089919311192,
-        1.236767613164567,
-        1.1295177793047206,
-        1.1903366566640197
+        1.2036790600540264,
+        1.2513677942093195,
+        1.1476727474184452,
+        1.2066934633859974
       ],
-      "crisis_2020_sharpe": 1.95355932650617,
-      "crisis_2022_sharpe": -2.194782508942742,
-      "cvar_95": -0.004739131756276449,
+      "crisis_2020_sharpe": 1.953639225180387,
+      "crisis_2022_sharpe": -2.194882512947259,
+      "cvar_95": -0.0047391143793451464,
       "diagnostics": [
         "crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19"
       ],
-      "max_drawdown": -0.06833042571574477,
-      "net_sharpe_after_cost": 1.2819817445248611,
+      "max_drawdown": -0.06833222467485889,
+      "net_sharpe_after_cost": 1.282686598036212,
       "passed": true,
-      "sharpe": 1.2819817445248611,
-      "synthetic_factor_shock_cvar_95": -0.004849017372256769,
-      "synthetic_stress_cvar_95": -0.004715942962272365,
-      "turnover_annualized": 0.9014715833351106
+      "sharpe": 1.282686598036212,
+      "synthetic_factor_shock_cvar_95": -0.004846081093631761,
+      "synthetic_stress_cvar_95": -0.004713077426663178,
+      "turnover_annualized": 0.9019348919524073
     },
     "nested_clusters_cvar": {
       "allocator": "nested_clusters_cvar",
-      "annualized_return": 0.025442840504502438,
-      "annualized_volatility": 0.013023114724390463,
-      "average_leverage": 0.7947543637524799,
-      "cost_drag_annualized": 0.0003263759415345956,
+      "annualized_return": 0.0253814365343385,
+      "annualized_volatility": 0.013025201697537788,
+      "average_leverage": 0.7946544120159851,
+      "cost_drag_annualized": 0.0003264733734910499,
       "cpcv_path_sharpes": [
-        2.3251115040764216,
-        2.3379671082099067,
-        2.3736234038739275,
-        2.3037472922143905
+        2.3103304476138,
+        2.3244611683013146,
+        2.360693995652946,
+        2.2958277764279367
       ],
-      "crisis_2020_sharpe": 2.862621961032648,
+      "crisis_2020_sharpe": 2.8627414544567347,
       "crisis_2022_sharpe": 0.0,
-      "cvar_95": -0.001852487874269381,
+      "cvar_95": -0.0018525132429399172,
       "diagnostics": [],
-      "max_drawdown": -0.013220521543554242,
-      "net_sharpe_after_cost": 1.9536678469745474,
+      "max_drawdown": -0.013224475967477667,
+      "net_sharpe_after_cost": 1.9486405756877048,
       "passed": true,
-      "sharpe": 1.9536678469745474,
-      "synthetic_factor_shock_cvar_95": -0.0017866986612707022,
-      "synthetic_stress_cvar_95": -0.0017985763191244483,
-      "turnover_annualized": 0.6527518830691911
+      "sharpe": 1.9486405756877048,
+      "synthetic_factor_shock_cvar_95": -0.001788052160856822,
+      "synthetic_stress_cvar_95": -0.0018001249479234667,
+      "turnover_annualized": 0.6529467469820998
     }
   },
   "approved_count": 0,
   "approved_strategies": [],
-  "generated_at": "2026-12-16T01:03:18Z",
+  "generated_at": "2026-12-16T01:19:41Z",
   "leakage_gate": {
     "command": "C:\\Program Files\\Python313\\python.exe -m pytest C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\tests -q",
-    "output_tail": "................................                                         [100%]\n32 passed in 3.81s\n",
+    "output_tail": "......................................                                   [100%]\n38 passed in 4.05s\n",
     "passed": true,
     "returncode": 0
   },
@@ -131,7 +131,7 @@
       "SPY",
       "TLT"
     ],
-    "harness_rows": 2250,
+    "harness_rows": 2249,
     "materialized_branch_artifacts": [
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\ml_signals_v2.parquet",
       "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-2-qlib-rd-loop\\EXPERIMENTS.jsonl",
@@ -161,7 +161,7 @@
       "trial_count_with_params": 41,
       "trial_variants_reconstructed": 41
     },
-    "price_provenance": "public-etf-cache",
+    "price_provenance": "public-etf-yfinance",
     "selected_experiments_path": "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\EXPERIMENTS.jsonl",
     "selected_session1_signal": "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\signals_v2.parquet",
     "signal_adapters": [
@@ -306,6 +306,6 @@
       ]
     }
   ],
-  "started_at": "2026-12-16T01:02:27Z",
+  "started_at": "2026-12-16T01:18:53Z",
   "track_errors": {}
 }

@@ -1,6 +1,6 @@
 # Hostile Statistical Auditor Report
 
-Generated: `2026-12-16T01:03:18Z`
+Generated: `2026-12-16T01:19:41Z`
 
 ## Executive verdict
 
@@ -12,7 +12,7 @@ Generated: `2026-12-16T01:03:18Z`
 
 ```json
 {
-  "price_provenance": "public-etf-cache",
+  "price_provenance": "public-etf-yfinance",
   "artifact_discovery": {
     "signals_v1": "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\signals_v1.parquet",
     "signals_v2": "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\signals_v2.parquet",
@@ -59,7 +59,7 @@ Generated: `2026-12-16T01:03:18Z`
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\session-1-autoresearch-vector\\EXPERIMENTS.jsonl",
     "C:\\Users\\Administrator\\repos\\Loopagent\\03_auditor_skfolio\\data\\upstream\\main\\EXPERIMENTS.jsonl"
   ],
-  "harness_rows": 2250,
+  "harness_rows": 2249,
   "harness_assets": [
     "GLD",
     "IEF",
@@ -139,10 +139,10 @@ Generated: `2026-12-16T01:03:18Z`
 
 | allocator                    | passed   |   sharpe |   annualized_volatility |   max_drawdown |     cvar_95 |   crisis_2020_sharpe |   crisis_2022_sharpe |   synthetic_factor_shock_cvar_95 |   turnover_annualized |   net_sharpe_after_cost | diagnostics                                                 |
 |:-----------------------------|:---------|---------:|------------------------:|---------------:|------------:|---------------------:|---------------------:|---------------------------------:|----------------------:|------------------------:|:------------------------------------------------------------|
-| inverse_volatility           | True     |  1.28198 |               0.0325372 |     -0.0683304 | -0.00473913 |              1.95356 |             -2.19478 |                      -0.00484902 |              0.901472 |                 1.28198 | crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19 |
-| distributionally_robust_cvar | True     |  1.06105 |               0.0783483 |     -0.137352  | -0.012013   |              0.66012 |             -1.7806  |                       0          |              0.765304 |                 1.06105 | crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78 |
-| hierarchical_risk_parity     | True     |  1.66607 |               0.0163965 |     -0.0162607 | -0.00235131 |              4.57956 |              0       |                      -0.00240164 |              0.567067 |                 1.66607 | none                                                        |
-| nested_clusters_cvar         | True     |  1.95367 |               0.0130231 |     -0.0132205 | -0.00185249 |              2.86262 |              0       |                      -0.0017867  |              0.652752 |                 1.95367 | none                                                        |
+| inverse_volatility           | True     |  1.28269 |               0.0325451 |     -0.0683322 | -0.00473911 |              1.95364 |             -2.19488 |                      -0.00484608 |              0.901935 |                 1.28269 | crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19 |
+| distributionally_robust_cvar | True     |  1.06131 |               0.0783679 |     -0.137352  | -0.012013   |              0.66012 |             -1.78059 |                       0          |              0.765688 |                 1.06131 | crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78 |
+| hierarchical_risk_parity     | True     |  1.66206 |               0.0163997 |     -0.0162613 | -0.00235133 |              4.57964 |              0       |                      -0.00239942 |              0.567353 |                 1.66206 | none                                                        |
+| nested_clusters_cvar         | True     |  1.94864 |               0.0130252 |     -0.0132245 | -0.00185251 |              2.86274 |              0       |                      -0.00178805 |              0.652947 |                 1.94864 | none                                                        |
 
 ## skfolio primitives exercised
 
