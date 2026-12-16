@@ -21,22 +21,6 @@ Source: `04_nautilus_exec/execution_stress_report.json` generated from determini
 - Best dead-band by case: `0.06` for all three friction cases
 - Best Sharpe by case: baseline `2.2049234546241356`, 1-tick `2.182630300471024`, 2-tick delayed/2x-fee `2.1392619288187005`
 
-## Latest hostile auditor diagnosis
-
-- Last full auditor run: `2026-12-16T01:19:41Z`
-- Track A leakage red-team: `PASS`
-- Track B overfit gate: `FAIL`; DSR `0.914`, PBO `0.286`, retention `-37.1%`, exact upstream `N_trials=41`
-- Track C allocator loop: globally approved `none`; clean allocator diagnostics `hierarchical_risk_parity, nested_clusters_cvar`; flagged `inverse_volatility, distributionally_robust_cvar`
-- Upstream market-data provenance: `asset-yfinance`
-
-### Root-cause feedback for future loops
-
-- Overfit gate rejection: DSR 0.914 below 0.950 after exact cumulative N_trials=41.
-- Overfit gate rejection: locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41).
-- `inverse_volatility`: crisis regime weakness (2020 Sharpe 1.95, 2022 Sharpe -2.19).
-- `distributionally_robust_cvar`: crisis regime weakness (2020 Sharpe 0.66, 2022 Sharpe -1.78).
-- `hierarchical_risk_parity` and `nested_clusters_cvar`: passed allocator stress/tail diagnostics, but global approval remains blocked by the upstream signal gate.
-
 ## Target gate
 
 Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, positive finite 2-tick delayed-fill stress Sharpe with nonzero fills, and locked-holdout retention of at least 50% for upstream signal audits.
@@ -64,3 +48,26 @@ Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, positive finite 2-ti
 5. Append experiments; do not rewrite historical `EXPERIMENTS.jsonl` rows except during an explicitly documented regeneration.
 6. Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.
 7. Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.
+
+## Latest auditor diagnosis
+
+- Last run: `2026-12-16T01:19:41Z`
+- Track A leakage red-team: `PASS`
+- Track B overfit gate: `FAIL`; DSR `0.914`, PBO `0.286`, retention `-37.1%`, N_trials `41`
+- Track C allocator loop: globally approved `none`; clean allocator diagnostics `hierarchical_risk_parity, nested_clusters_cvar`; flagged `inverse_volatility, distributionally_robust_cvar`
+- Data provenance: `asset-yfinance`
+
+### Root-cause feedback for future loops
+
+- Overfit gate rejection: DSR 0.914 below 0.950 after exact cumulative N_trials=41
+- Overfit gate rejection: locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41)
+- `inverse_volatility`: crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19
+- `distributionally_robust_cvar`: crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78
+- `hierarchical_risk_parity`: passed allocator stress/tail diagnostics
+- `nested_clusters_cvar`: passed allocator stress/tail diagnostics
+
+## Operational instructions for future loops
+
+- Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.
+- Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.
+- Reuse this auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.
