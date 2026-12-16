@@ -6,7 +6,8 @@ Updated: 2026-12-16 UTC
 
 - Integration branch under review: `session-2-qlib-rd-loop`, now including the Session 4 orchestrator/execution work merged from `main`.
 - `02_qlib_rd_loop` contains the completed Qlib factor-mining pipeline and a frozen downstream production contract at `02_qlib_rd_loop/results/production_model_spec.json`.
-- `03_auditor_skfolio/results/approved_strategies.json` is vendored from the inspected Session 3 artifact; its `approved_strategies` array is empty, so execution currently uses the verified fallback volatility-targeted momentum strategy.
+- `03_auditor_skfolio/results/approved_strategies.json` currently has an empty `approved_strategies` array because the hostile auditor correctly rejects the upstream signal evidence; execution therefore uses the verified fallback volatility-targeted momentum strategy.
+- `signals_v1.parquet` and superseding `signals_v2.parquet` are present on `origin/session-1-autoresearch-vector`; `ml_signals_v2.parquet` is present in `02_qlib_rd_loop/results/` on this branch.
 - Exact execution engine pin: `nautilus_trader==2.0.0rc11` on Python 3.13+.
 - Exact Qlib research stack: `pyqlib>=0.9.7` on Python 3.11/3.12; `pyqlib` currently has no cp313 wheels, so the two research/execution environments are intentionally split.
 - Execution remains paper-only. Live routing is intentionally unimplemented.
@@ -51,11 +52,12 @@ Source: `04_nautilus_exec/execution_stress_report.json` generated from determini
 
 ## Autonomous execution target gate
 
-Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, and a positive finite 2-tick delayed-fill stress Sharpe with nonzero fills.
+Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, a positive finite 2-tick delayed-fill stress Sharpe with nonzero fills, and locked-holdout retention of at least 50% for upstream signal audits.
 
 - Sharpe target: met by the loose research helper
 - PBO target: met
-- Strict DSR success gate: not yet met
+- Strict DSR success gate: not met by either the execution proxy or the hostile upstream audit.
+- Locked-holdout retention gate: not met by the hostile upstream audit.
 - The autonomous runner re-reads this state before every mutation and stops before spawning work once the hard gate or the 500-trial cap is reached.
 
 ## Operational status
@@ -67,6 +69,31 @@ Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, and a positive finit
 - Qlib headless evolution: `python 02_qlib_rd_loop/rd_loop.py --rounds N --llm-provider none --output-signals ...` with deterministic zero-cost factor mutations.
 - Risk audit JSONL files: persisted under `04_nautilus_exec/artifacts/risk_audits/`.
 
+
+
+## Latest auditor diagnosis
+
+- Last run: `2026-12-16T01:19:41Z`
+- Track A leakage red-team: `PASS`
+- Track B overfit gate: `FAIL`; DSR `0.914`, PBO `0.286`, retention `-37.1%`, N_trials `41`
+- Track C allocator loop: globally approved `none`; clean allocator diagnostics `hierarchical_risk_parity, nested_clusters_cvar`; flagged `inverse_volatility, distributionally_robust_cvar`
+- Data provenance: `asset-yfinance`
+
+### Root-cause feedback for future loops
+
+- Overfit gate rejection: DSR 0.914 below 0.950 after exact cumulative N_trials=41
+- Overfit gate rejection: locked-holdout Sharpe retention -37.1% below 50% (selection-window Sharpe 1.11, locked holdout -0.41)
+- `inverse_volatility`: crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19
+- `distributionally_robust_cvar`: crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78
+- `hierarchical_risk_parity`: passed allocator stress/tail diagnostics
+- `nested_clusters_cvar`: passed allocator stress/tail diagnostics
+
+## Operational instructions for future loops
+
+- Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.
+- Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.
+- Reuse this auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.
+
 ## Safety constraints for the next session
 
 1. Keep `PAPER_ONLY=True` and do not implement live routing.
@@ -75,3 +102,6 @@ Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, and a positive finit
 4. Inspect installed NautilusTrader v2 stubs before changing execution APIs.
 5. Append experiments; do not rewrite historical `EXPERIMENTS.jsonl` rows except during an explicitly documented regeneration.
 6. Do not rerun the frozen corrected Qlib locked holdout without explicit user authorization.
+7. Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.
+8. Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.
+9. Reuse the auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.

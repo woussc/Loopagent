@@ -2,7 +2,7 @@
 
 Loopagent is a controlled-autonomy quantitative research loop: public-market data ingestion, Qlib/RD-Agent-style factor research, vectorized research, hostile audit checks, a NautilusTrader execution verifier, risk guardrails, and a provider-agnostic autonomous mutation runner. It runs without Devin in GitHub Actions, locally, or in Docker.
 
-`03_auditor_skfolio/results/approved_strategies.json` is currently vendored from the inspected Session 3 artifact; its `approved_strategies` array is empty, so the execution adapter uses its verified fallback strategy until the auditor approves a real candidate.
+The full Session 3 hostile auditor is integrated. Its current `approved_strategies` array is empty because the upstream signal evidence fails the overfit/retention gates, so execution uses the verified fallback strategy until the auditor approves a real candidate.
 
 ## Architecture
 
@@ -12,7 +12,7 @@ Loopagent is a controlled-autonomy quantitative research loop: public-market dat
 | `01_autoresearch_vector/` | Bounded `EVOLVE-BLOCK` parameter candidate mutated by the autonomous runner. |
 | `02_research/` | Vectorized no-lookahead reference backtest; weights are shifted one bar. |
 | `02_qlib_rd_loop/` | Public OHLCV ingestion into Qlib binary format, Alpha158/Ridge/LightGBM research, autonomous factor evolution, temporal purge governance, and the frozen production model specification. |
-| `03_auditor_skfolio/` | Approved-strategy scaffold, target checks, leakage audit, and lightweight PBO proxy. |
+| `03_auditor_skfolio/` | Hostile statistical auditor: leakage red-team, exact-trial DSR/CPCV-PBO gates, random-null benchmark, skfolio allocator stress loop, and approved-strategy verdict artifacts. |
 | `04_nautilus_exec/` | NautilusTrader v2 event-driven catalog, strategy adapter, friction stress verifier, and controlled-autonomy risk guardrails. |
 | `.github/workflows/loop_watchdog.yml` | Push/PR verification plus weekly/manual autonomous loop on `ubuntu-latest`; no `DEVIN_API_KEY` is required. |
 | `orchestrator/` | Provider-agnostic autonomous runner, experiment ledger verification, artifact cleanup, health summary, hard-stop gates, and optional legacy Devin script. |
@@ -44,6 +44,17 @@ python 02_qlib_rd_loop/rd_loop.py   --rounds 1   --llm-provider none   --output-
 ```
 
 `--llm-provider` also accepts `gemini`, `openai`, `anthropic`, or `ollama`; unavailable providers fall back deterministically to programmatic expression mutations. The manual workflow `.github/workflows/qlib-rd-loop.yml` can build the public dataset and execute the same headless loop. The frozen downstream model contract is `02_qlib_rd_loop/results/production_model_spec.json`; regenerate it without touching Qlib data or holdout locks with `python 02_qlib_rd_loop/rd_loop.py --export-production-spec-only`.
+
+## Hostile auditor quick start
+
+Use the Python 3.13 execution/auditor environment:
+
+```bash
+python -m pytest 03_auditor_skfolio/tests -q
+python 03_auditor_skfolio/loop_runner.py --audit-only
+```
+
+The gatekeeper is fail-closed by default: it exits non-zero when a hard gate rejects the audited strategy, after writing all evidence artifacts. Use `--audit-only` when generating diagnostics without enforcing the gate.
 
 ## Exact dependency pin
 

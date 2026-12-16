@@ -10,3 +10,5 @@ tmp/
 02_qlib_rd_loop/data/
 02_qlib_rd_loop/scratch/
 02_qlib_rd_loop/results/HOLDOUT_LOCK
+03_auditor_skfolio/data/
+03_auditor_skfolio/results/*.csv
