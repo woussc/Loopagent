@@ -23,7 +23,6 @@ from orchestrator.loop_gates import (  # noqa: E402
     MAX_TRIALS_WITHOUT_PASS,
     PBO_GATE_MAX,
     TWO_TICK_CASE,
-    evaluate_hard_stop,
     load_metrics,
     two_tick_stress_pass,
 )
@@ -367,23 +366,19 @@ def git_ref_exists(root: Path, ref: str) -> bool:
     return proc.returncode == 0
 
 
-def git_is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
-    proc = subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, descendant], cwd=root, capture_output=True)
-    return proc.returncode == 0
-
-
-def fetch_evidence_ref(root: Path) -> str | None:
+def evidence_refs(root: Path) -> list[str]:
     git(root, "fetch", "origin", f"+{EVIDENCE_BRANCH}:refs/remotes/origin/{EVIDENCE_BRANCH}", check=False)
+    refs = []
     if git_ref_exists(root, EVIDENCE_BRANCH):
-        return EVIDENCE_BRANCH
+        refs.append(EVIDENCE_BRANCH)
     remote = f"origin/{EVIDENCE_BRANCH}"
-    if git_ref_exists(root, remote):
-        return remote
-    return None
+    if git_ref_exists(root, remote) and remote not in refs:
+        refs.append(remote)
+    return refs
 
 
-def experiment_rows_in_text(text: str) -> int:
-    count = 0
+def jsonl_rows(text: str) -> dict[str, dict[str, Any]]:
+    rows: dict[str, dict[str, Any]] = {}
     for line in text.splitlines():
         if not line.strip():
             continue
@@ -391,20 +386,14 @@ def experiment_rows_in_text(text: str) -> int:
             row = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(row.get("metrics"), dict):
-            count += 1
-    return count
+        row_id = row.get("experiment_id")
+        if row_id:
+            rows[str(row_id)] = row
+    return rows
 
 
-def metrics_from_report(report: Mapping[str, Any]) -> dict[str, float | bool]:
-    summary = report.get("summary", {})
-    two_tick_best = report.get("stress_cases", {}).get(TWO_TICK_CASE, {}).get("best", {})
-    return {
-        "sharpe": float(summary.get("best_sharpe", 0.0) or 0.0),
-        "pbo": float(summary.get("pbo", 1.0) if summary.get("pbo") is not None else 1.0),
-        "dsr": float(summary.get("dsr", two_tick_best.get("dsr", 0.0)) or 0.0),
-        "two_tick_stress_pass": two_tick_stress_pass(report),
-    }
+def experiment_rows_in_text(text: str) -> int:
+    return sum(1 for row in jsonl_rows(text).values() if isinstance(row.get("metrics"), dict))
 
 
 def hard_stop_status(metrics: Mapping[str, Any], n_trials: int) -> dict[str, Any]:
@@ -428,20 +417,61 @@ def hard_stop_status(metrics: Mapping[str, Any], n_trials: int) -> dict[str, Any
     }
 
 
-def evidence_state(root: Path, ref: str | None) -> dict[str, Any] | None:
-    if not ref:
-        return None
-    ledger_text = git_output(root, "show", f"{ref}:EXPERIMENTS.jsonl")
-    if ledger_text is None:
-        return None
-    report_text = git_output(root, "show", f"{ref}:04_nautilus_exec/execution_stress_report.json")
-    metrics: dict[str, float | bool] = {"sharpe": 0.0, "pbo": 1.0, "dsr": 0.0, "two_tick_stress_pass": False}
-    if report_text is not None:
-        try:
-            metrics = metrics_from_report(json.loads(report_text))
-        except json.JSONDecodeError:
-            pass
-    return {"ref": ref, "metrics": metrics, "n_trials": experiment_rows_in_text(ledger_text)}
+def evidence_state(root: Path, refs: list[str]) -> dict[str, Any]:
+    ledger_path = root / "EXPERIMENTS.jsonl"
+    current_text = ledger_path.read_text(encoding="utf-8") if ledger_path.exists() else ""
+    rows = jsonl_rows(current_text)
+    ref_rows: dict[str, dict[str, dict[str, Any]]] = {}
+    for ref in refs:
+        ledger_text = git_output(root, "show", f"{ref}:EXPERIMENTS.jsonl")
+        if ledger_text is None:
+            continue
+        parsed = jsonl_rows(ledger_text)
+        ref_rows[ref] = parsed
+        rows.update(parsed)
+    return {
+        "refs": refs,
+        "rows": rows,
+        "ref_rows": ref_rows,
+        "current_rows": jsonl_rows(current_text),
+        "n_trials": sum(1 for row in rows.values() if isinstance(row.get("metrics"), dict)),
+    }
+
+
+def append_missing_evidence_rows(root: Path, evidence: Mapping[str, Any]) -> int:
+    missing = [row for row_id, row in evidence["rows"].items() if row_id not in evidence["current_rows"]]
+    if not missing:
+        return 0
+    path = root / "EXPERIMENTS.jsonl"
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        for row in missing:
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+    return len(missing)
+
+
+def git_file_bytes(root: Path, ref: str, path: str) -> bytes | None:
+    proc = subprocess.run(["git", "show", f"{ref}:{path}"], cwd=root, capture_output=True)
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def restore_evidence_audit_files(root: Path, refs: list[str]) -> int:
+    restored = 0
+    prefix = "04_nautilus_exec/artifacts/risk_audits"
+    for ref in refs:
+        listing = git_output(root, "ls-tree", "-r", "--name-only", ref, "--", prefix)
+        if not listing:
+            continue
+        for rel in [line for line in listing.splitlines() if line.endswith(".jsonl")]:
+            target = root / rel
+            if target.exists():
+                continue
+            content = git_file_bytes(root, ref, rel)
+            if content is None:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+            restored += 1
+    return restored
 
 
 def restore_git_branch(root: Path, branch: str, commit: str) -> None:
@@ -564,12 +594,9 @@ def run_once(
     if provider_name not in PROVIDERS:
         raise ValueError(f"LLM_PROVIDER must be one of {sorted(PROVIDERS)}")
     metrics = load_metrics(root)
-    gate_status = evaluate_hard_stop(root, metrics)
-    evidence_ref = fetch_evidence_ref(root) if execute else None
-    evidence = evidence_state(root, evidence_ref)
-    if evidence and int(evidence["n_trials"]) >= int(gate_status["n_trials"]):
-        metrics = evidence["metrics"]
-        gate_status = hard_stop_status(metrics, int(evidence["n_trials"]))
+    refs = evidence_refs(root)
+    evidence = evidence_state(root, refs)
+    gate_status = hard_stop_status(metrics, int(evidence["n_trials"]))
     if gate_status["stop_spawning"]:
         return {"action": "skipped", "reason": gate_status["stop_reason"], "status": gate_status}
     if not paper_only_verified(root):
@@ -600,7 +627,7 @@ def run_once(
         "run_id": run_id,
         "branch": branch,
         "mutation_index": proposal.params["mutation_index"],
-        "evidence_ref": evidence_ref,
+        "evidence_refs": refs,
     }
 
     audit_dir = root / "04_nautilus_exec/artifacts/risk_audits"
@@ -615,13 +642,12 @@ def run_once(
     snapshot: dict[Path, bytes | None] = {}
     branch_created = False
     try:
-        branch_base = original_commit
-        if evidence_ref and not git_is_ancestor(root, evidence_ref, "HEAD"):
-            branch_base = evidence_ref
-        git(root, "switch", "-c", branch, branch_base)
+        git(root, "switch", "-c", branch, original_commit)
         branch_created = True
         preexisting_audits = set(audit_dir.glob("*.jsonl")) if audit_dir.exists() else set()
         snapshot = snapshot_files(root, watched)
+        result["imported_evidence_rows"] = append_missing_evidence_rows(root, evidence)
+        result["restored_evidence_audits"] = restore_evidence_audit_files(root, refs)
         target.write_text(replace_block(original_text, proposal.block), encoding="utf-8")
 
         leakage = run_command([sys.executable, "-m", "pytest", "-q", "tests/test_no_leakage.py"], root, timeout=180)
@@ -645,6 +671,19 @@ def run_once(
             result["action"] = "discarded"
             result["discard_reason"] = "candidate_not_improved"
         update_state(root, result)
+        round_status = {
+            "experiment_id": f"auto-loop-{run_id}-round-status",
+            "event": "round_status",
+            "timestamp": datetime.now(UTC).isoformat(),
+            "run_id": run_id,
+            "status": result["action"],
+            "reason": result.get("discard_reason"),
+            "provider": provider_name,
+            "proposal_source": proposal.source,
+            "params": proposal.params,
+        }
+        with (root / "EXPERIMENTS.jsonl").open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(round_status, sort_keys=True) + "\n")
 
         ledger = run_command([sys.executable, "orchestrator/verify_experiments.py", "EXPERIMENTS.jsonl"], root, timeout=60)
         result["ledger_verification"] = asdict(ledger)
@@ -672,7 +711,7 @@ def run_once(
         result["evidence_committed"] = True
         git(root, "branch", "-f", EVIDENCE_BRANCH, "HEAD")
         if push:
-            git(root, "push", "origin", f"HEAD:refs/heads/{EVIDENCE_BRANCH}")
+            git(root, "push", f"--force-with-lease=refs/heads/{EVIDENCE_BRANCH}", "origin", f"HEAD:refs/heads/{EVIDENCE_BRANCH}")
 
         if improved:
             for rel, content in candidate_contents.items():
@@ -691,7 +730,7 @@ def run_once(
         return result
     finally:
         committed = "commit" in result
-        if not committed:
+        if not committed and snapshot:
             current_audits = set(audit_dir.glob("*.jsonl")) if audit_dir.exists() else set()
             extra = [path.relative_to(root) for path in current_audits - preexisting_audits]
             restore_snapshot(root, snapshot, extra)

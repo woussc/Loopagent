@@ -17,8 +17,8 @@ def test_evolve_block_roundtrip():
 def test_rule_based_dry_run_is_zero_cost(monkeypatch):
     monkeypatch.setattr(
         runner,
-        "evaluate_hard_stop",
-        lambda root, metrics: {"stop_spawning": False, "stop_reason": None, "n_trials": 18},
+        "hard_stop_status",
+        lambda metrics, n_trials: {"stop_spawning": False, "stop_reason": None, "n_trials": 18},
     )
     result = runner.run_once(Path.cwd(), execute=False, rows=30, provider="rule_based")
     assert result["action"] == "dry_run"
@@ -70,7 +70,7 @@ def test_candidate_improvement_requires_matching_stress_pass():
 
 
 def test_evidence_trial_count_and_cap_use_metric_rows():
-    text = '{"metrics":{"event_sharpe":1}}\n{"event":"round_status"}\n{"metrics":{"event_sharpe":0}}\n'
+    text = '{"experiment_id":"a","metrics":{"event_sharpe":1}}\n{"event":"round_status"}\n{"experiment_id":"b","metrics":{"event_sharpe":0}}\n'
     assert runner.experiment_rows_in_text(text) == 2
     status = runner.hard_stop_status({"dsr": 0.0, "pbo": 1.0, "two_tick_stress_pass": False}, 501)
     assert status["stop_spawning"] is True
@@ -80,8 +80,8 @@ def test_evidence_trial_count_and_cap_use_metric_rows():
 def test_runner_stops_before_mutation_when_hard_stop_is_active(monkeypatch):
     monkeypatch.setattr(
         runner,
-        "evaluate_hard_stop",
-        lambda root, metrics: {"stop_spawning": True, "stop_reason": "all_gates_passed", "n_trials": 10},
+        "hard_stop_status",
+        lambda metrics, n_trials: {"stop_spawning": True, "stop_reason": "all_gates_passed", "n_trials": 10},
     )
     result = runner.run_once(Path.cwd(), execute=True, rows=30, provider="rule_based")
     assert result["action"] == "skipped"
