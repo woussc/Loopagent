@@ -170,6 +170,15 @@ def write_qlib_binary(frames: dict[str, pd.DataFrame], qlib_dir: Path) -> dict:
         for d in all_dates:
             f.write(pd.Timestamp(d).strftime("%Y-%m-%d") + "\n")
 
+    # Qlib daily backtests use future=True so that each terminal [day,next_day)
+    # interval has a right endpoint.  The future file is a superset of the
+    # observed calendar plus weekdays beyond the data horizon; it is calendar
+    # metadata only and does not add market observations.
+    future_dates = list(pd.bdate_range(pd.Timestamp(all_dates[-1]) + pd.Timedelta(days=1), periods=30))
+    with (qlib_dir / "calendars" / "day_future.txt").open("w", encoding="utf-8") as f:
+        for d in sorted(set(pd.Timestamp(x) for x in all_dates).union(future_dates)):
+            f.write(d.strftime("%Y-%m-%d") + "\n")
+
     instrument_rows = []
     total_values = 0
     for symbol, df in sorted(frames.items()):
