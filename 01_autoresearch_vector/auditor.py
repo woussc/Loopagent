@@ -70,9 +70,12 @@ def future_mutation_audit(data: dict[str, pd.DataFrame], cutoff_fraction: float 
         mutated = candidate.generate_signals(shocked)
         before = baseline.loc[:cutoff]
         after_shock_before = mutated.loc[:cutoff]
-        diff = (before - after_shock_before).abs().to_numpy()
-        max_diff = float(np.nanmax(diff)) if diff.size else 0.0
-        if max_diff > 1e-10:
+        nan_mismatch = bool((before.isna() != after_shock_before.isna()).to_numpy().any())
+        both_present = before.notna() & after_shock_before.notna()
+        diff = (before.where(both_present) - after_shock_before.where(both_present)).abs().to_numpy()
+        finite_diff = diff[np.isfinite(diff)]
+        max_diff = float(finite_diff.max()) if finite_diff.size else 0.0
+        if nan_mismatch or max_diff > 1e-10:
             reasons.append(f"future-mutation leakage probe changed pre-cutoff signals by {max_diff:.3g}")
     except Exception as exc:  # hostile audit must surface, not hide, exceptions
         reasons.append(f"future-mutation probe exception: {type(exc).__name__}: {exc}")

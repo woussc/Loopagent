@@ -67,11 +67,13 @@ def validate_signals(signals: pd.DataFrame, close: pd.DataFrame) -> None:
     if list(signals.columns) != list(close.columns):
         raise ValueError("signal columns must exactly match close columns")
     arr = signals.to_numpy(dtype=float, copy=False)
-    if not np.isfinite(arr).all():
-        raise ValueError("signals contain NaN or infinite values")
-    if (arr < -1e-12).any():
+    if np.isinf(arr).any():
+        raise ValueError("signals contain infinite values")
+    present = ~np.isnan(arr)
+    if (arr[present] < -1e-12).any():
         raise ValueError("long-only evaluator received negative weights")
-    if (signals.sum(axis=1) > 1.0 + 1e-9).any():
+    gross = signals.sum(axis=1, min_count=1).dropna()
+    if (gross > 1.0 + 1e-9).any():
         raise ValueError("gross exposure exceeds 100%")
 
 
@@ -87,11 +89,13 @@ def simulate_window(
     if len(close) < 30:
         raise ValueError(f"window {start.date()}..{end.date()} has only {len(close)} rows")
 
-    sig = signals.reindex(close.index).fillna(0.0)
+    # NaN means "no order this bar" for sparse low-turnover candidates;
+    # finite values are target percent weights.  vectorbt ignores NaN orders.
+    sig = signals.reindex(close.index)
     validate_signals(signals.loc[close.index[0]:close.index[-1]], close.loc[close.index[0]:close.index[-1]])
 
     # EOD decision at t is executable no earlier than the next bar's open.
-    target = sig.shift(EXECUTION_LAG_BARS).fillna(0.0)
+    target = sig.shift(EXECUTION_LAG_BARS)
     target.iloc[0] = 0.0
 
     pf = vbt.Portfolio.from_orders(
@@ -120,7 +124,8 @@ def simulate_window(
     sharpe = float(qs.stats.sharpe(returns, periods=PERIODS_PER_YEAR)) if len(returns) else 0.0
     drawdown = value / value.cummax() - 1.0
     maxdd = float(drawdown.min())
-    one_way_turnover = float(target.diff().abs().sum(axis=1).mean() * PERIODS_PER_YEAR / 2.0)
+    turnover_targets = target.ffill().fillna(0.0)
+    one_way_turnover = float(turnover_targets.diff().abs().sum(axis=1).mean() * PERIODS_PER_YEAR / 2.0)
 
     return {
         "start": str(start.date()),
@@ -245,8 +250,24 @@ def final_result_path(round_label: str = "v1") -> Path:
     return RESULTS_DIR / f"final_evaluation{suffix}.json"
 
 
+def completed_round_numbers() -> set[int]:
+    """Infer rounds whose locked-holdout evidence already exists."""
+    completed: set[int] = set()
+    if not RESULTS_DIR.exists():
+        return completed
+    for path in RESULTS_DIR.glob("final_evaluation*.json"):
+        stem = path.stem
+        if stem == "final_evaluation":
+            completed.add(1)
+        elif stem.startswith("final_evaluation_v") and stem.removeprefix("final_evaluation_v").isdigit():
+            completed.add(int(stem.removeprefix("final_evaluation_v")))
+    return completed
+
+
 def registered_round_labels() -> set[str]:
     labels = {"v1"}
+    for round_number in completed_round_numbers():
+        labels.add(f"v{round_number + 1}")
     if not EXPERIMENTS_PATH.exists():
         return labels
     for line in EXPERIMENTS_PATH.read_text(encoding="utf-8").splitlines():
@@ -265,7 +286,7 @@ def assert_round_registered(round_label: str) -> None:
     if round_label not in registered_round_labels():
         raise RuntimeError(
             f"round {round_label} is not registered in EXPERIMENTS.jsonl; "
-            "invalidate the prior round before consuming another locked holdout"
+            "complete or invalidate the prior round before consuming another locked holdout"
         )
 
 

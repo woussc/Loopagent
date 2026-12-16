@@ -20,13 +20,14 @@ This file is the standing restart instruction for any future session. Do not ask
 
 1. `git status`; if the candidate has uncommitted changes from an interrupted trial, run `git checkout -- 01_autoresearch_vector/strategy_candidate.py` unless the user explicitly says those edits are precious.
 2. Read `STATE.md` and every row of `EXPERIMENTS.jsonl`.
-3. Verify `python -m py_compile 01_autoresearch_vector/evaluator.py 01_autoresearch_vector/strategy_candidate.py`.
+3. Verify `python -m py_compile 01_autoresearch_vector/*.py`.
 4. Load data with `python 01_autoresearch_vector/data_loader.py`; cached parquet files are authoritative unless corrupted.
 5. Continue at the next untested hypothesis in `STATE.md`; do not repeat a rejected hypothesis unless materially different.
+6. For standalone iteration, use `python -m 01_autoresearch_vector.run_loop --iterations 10 --llm-provider none`. The iteration count is additional trials. Use another provider only when its required API key or local Ollama service is already configured.
 
 ## Iteration protocol
 
-1. Worker A proposes a hypothesis and rewrites only the candidate EVOLVE-BLOCK. Cover cross-sectional momentum, weekly-AVWAP/trend, vol-targeted carry proxies, mean reversion, and regime filters. Exploit the best kept incumbent after broad exploration.
+1. Worker A proposes a hypothesis and rewrites only the candidate EVOLVE-BLOCK. The default programmatic `--llm-provider none` mode searches only low-degree structural templates: cross-asset trend plus cash/IEF canary, low-turnover monthly inverse-volatility parity, and vol-targeted defensive parity. Do not return to the over-parameterized intraday/AVWAP neighborhood diagnosed in `NEXT_HYPOTHESES.md`. Exploit the best kept structural incumbent after broad template exploration and feed artifact outcomes back into the next mutation.
 2. Worker B is hostile. Run the static audit, future-mutation leakage probe, evaluator-control audit, validation metric gate, realistic cost check, and parameter-neighbor stability check.
 3. Evaluate with frozen windows only:
    - IS: `2015-01-01` to `2022-12-31`
@@ -38,13 +39,13 @@ This file is the standing restart instruction for any future session. Do not ask
 
 ## Experiment row schema
 
-Required keys: `experiment_id`, `round`, `status`, `timestamp`, `session`, `branch`, `hypothesis`, `N_trials_cumulative`, `IS_Sharpe`, `Val_Sharpe`, `MaxDD`, `turnover`, `keep_or_discard`, `failure_reason`, `params`, `stability_worst_drop`, `base_commit`, `candidate_sha256`. `base_commit` is the pre-trial revision; `candidate_sha256` identifies the exact tested candidate content because a commit cannot self-reference its own hash.
+Required keys: `experiment_id`, `round`, `status`, `timestamp`, `session`, `branch`, `hypothesis`, `N_trials_cumulative`, `IS_Sharpe`, `Val_Sharpe`, `MaxDD`, `turnover`, `keep_or_discard`, `failure_reason`, `params`, `structure`, `mutation_provider`, `stability_worst_drop`, `base_commit`, `candidate_sha256`. `base_commit` is the pre-trial revision; `candidate_sha256` identifies the exact tested candidate content because a commit cannot self-reference its own hash.
 
 ## Finalization
 
-After the requested number of iterations:
+After the requested number of iterations, finalization is explicit rather than automatic:
 
-1. Freeze the surviving candidate.
-2. Run the evaluator's locked-holdout path exactly once for the active round.
+1. Freeze the surviving candidate only when the operator intentionally passes `--finalize` to `python -m 01_autoresearch_vector.run_loop` or `finalize_round=True` internally.
+2. Run the evaluator's locked-holdout path exactly once for the active round. Normal iteration and CI smoke tests must never consume the holdout.
 3. Write `results/signals_<round>.parquet`, round-suffixed quantstats HTML tearsheets for validation and locked holdout, and `REPORT.md` with metrics, Monte Carlo bust probability, costs, lag, and failure analysis.
 4. Commit and push every artifact, then open/update the PR to `main`.

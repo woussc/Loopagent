@@ -7,7 +7,7 @@
 - Validation Sharpe: 1.640
 - Validation MaxDD: -7.08%
 - Validation annual one-way turnover: 23.05x
-- Trials completed in Session 1 vector loop: 41
+- Trials completed in vector loop: 41
 - Last commit hash: `86cc40e`
 - Active branch: `session-1-autoresearch-vector`
 
@@ -19,19 +19,21 @@
 - validation Sharpe 1.523 did not improve incumbent 1.584 (1x)
 - validation Sharpe 1.536 did not improve incumbent 1.625 (1x)
 - Validation sample is short; parameter-neighbor instability and turnover are the main rejection causes.
+- `v2-trial-036` was regime-overfit: validation Sharpe 1.640 versus IS Sharpe 0.886 preceded locked Sharpe -0.479.
+- The Round 2 winner's exponential smoothing diluted intended `top_n=6` breadth into about 19.94 nonzero positions out of 20; future rounds use sparse low-degree structural templates instead.
 - Carry is only a total-return/volatility proxy because no financing, yield, or term-structure feed is in scope.
 
 ## Next 5 untested hypotheses
 
-1. exploit best trial v2-trial-036: mutate regime_strength 0.65→0.6346396513936656, trend_window 95→109, w_trend 0.11410834324455751→0.0
-2. exploit best trial v2-trial-036: mutate carry_lookback 141→92, regime_window 220→250, w_momentum 0.3412918886175622→0.34541503625255376
-3. exploit best trial v2-trial-036: mutate mom_lookback 86→109, top_n 6→7
-4. exploit best trial v2-trial-036: mutate mom_lookback 86→125, rev_lookback 4→3, vol_window 56→51
-5. exploit best trial v2-trial-036: mutate rev_lookback 4→6, top_n 6→7
+1. Explore structural template: cross-asset trend with IEF/cash canary filter.
+2. Explore structural template: low-turnover monthly inverse-volatility parity.
+3. Explore structural template: vol-targeted defensive parity.
+4. Exploit the best surviving structural template only after all three families have artifact evidence.
+5. Add breadth-consistency and drift-aware turnover audits before any return to daily-rebalanced candidates.
 
 ## Self-review checkpoint
 
-Finalized round v2 after one superseding locked-holdout run; see 01_autoresearch_vector/results/REPORT.md.
+Finalized round v2 after one superseding locked-holdout run; see 01_autoresearch_vector/results/REPORT.md. Standalone headless infrastructure now routes round v3 iteration through `python -m 01_autoresearch_vector.run_loop --iterations 10 --llm-provider none`; no additional locked holdout was consumed.
 
 ## Locked holdout control
 

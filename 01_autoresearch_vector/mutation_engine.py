@@ -308,3 +308,263 @@ def extract_block(source: str) -> str:
     start = source.index("# EVOLVE-BLOCK-START")
     end = source.index("# EVOLVE-BLOCK-END")
     return source[start:end]
+
+
+STRUCTURAL_ARCHETYPES = {
+    "trend_canary": {
+        "label": "cross-asset trend with IEF/cash canary filter",
+        "params": {
+            "mom_lookback": 126,
+            "trend_window": 180,
+            "vol_window": 63,
+            "top_n": 5,
+            "rebalance_interval": 21,
+            "max_weight": 0.25,
+            "defensive_weight": 0.40,
+        },
+        "int_ranges": {
+            "mom_lookback": (63, 189),
+            "trend_window": (120, 252),
+            "vol_window": (42, 126),
+            "top_n": (3, 8),
+            "rebalance_interval": (15, 42),
+        },
+        "float_ranges": {"max_weight": (0.15, 0.35), "defensive_weight": (0.20, 0.60)},
+        "stability": ("mom_lookback", "trend_window", "rebalance_interval", "max_weight"),
+    },
+    "monthly_parity": {
+        "label": "low-turnover monthly inverse-volatility parity",
+        "params": {
+            "vol_window": 84,
+            "top_n": 8,
+            "rebalance_interval": 21,
+            "vol_target": 0.10,
+            "max_weight": 0.20,
+        },
+        "int_ranges": {"vol_window": (42, 126), "top_n": (5, 12), "rebalance_interval": (15, 35)},
+        "float_ranges": {"vol_target": (0.06, 0.16), "max_weight": (0.10, 0.30)},
+        "stability": ("vol_window", "rebalance_interval", "vol_target", "max_weight"),
+    },
+    "defensive_parity": {
+        "label": "vol-targeted defensive parity",
+        "params": {
+            "vol_window": 84,
+            "rebalance_interval": 21,
+            "vol_target": 0.08,
+            "max_weight": 0.30,
+        },
+        "int_ranges": {"vol_window": (42, 126), "rebalance_interval": (15, 35)},
+        "float_ranges": {"vol_target": (0.05, 0.14), "max_weight": (0.20, 0.45)},
+        "stability": ("vol_window", "rebalance_interval", "vol_target", "max_weight"),
+    },
+}
+
+
+def mutate_structural_params(base: dict, structure: str, rng: np.random.Generator, n_mutations: int = 2) -> dict:
+    spec = STRUCTURAL_ARCHETYPES[structure]
+    p = copy.deepcopy(base)
+    keys = list(spec["int_ranges"]) + list(spec["float_ranges"])
+    chosen = rng.choice(keys, size=min(n_mutations, len(keys)), replace=False)
+    for key in chosen:
+        if key in spec["int_ranges"]:
+            lo, hi = spec["int_ranges"][key]
+            factor = float(np.exp(rng.normal(0.0, 0.18)))
+            p[key] = int(np.clip(round(int(p.get(key, spec["params"][key])) * factor), lo, hi))
+        else:
+            lo, hi = spec["float_ranges"][key]
+            delta = float(rng.normal(0.0, 0.15 * (hi - lo)))
+            p[key] = float(np.clip(float(p.get(key, spec["params"][key])) + delta, lo, hi))
+    return p
+
+
+def _structural_row_round(row: dict) -> str:
+    if row.get("round"):
+        return str(row["round"])
+    return str(row.get("experiment_id", "")).split("-trial-", 1)[0]
+
+
+def propose_structural_candidate(trial_index: int, prior_rows: list[dict] | None = None, seed: int = 0) -> dict:
+    """Programmatic OpenEvolve-style proposal over low-degree structural templates."""
+    rng = np.random.default_rng(seed + trial_index * 1009)
+    prior_rows = prior_rows or []
+    structural_rows = [r for r in prior_rows if r.get("structure") in STRUCTURAL_ARCHETYPES]
+    invalidated_rounds = {
+        str(r.get("round"))
+        for r in prior_rows
+        if r.get("event") == "round_status" and r.get("status") == "invalidated_methodology_bug"
+    }
+    active_rows = [r for r in structural_rows if _structural_row_round(r) not in invalidated_rounds]
+    active_kept = [
+        r
+        for r in active_rows
+        if r.get("keep_or_discard") == "keep" and isinstance(r.get("params"), dict) and r.get("structure") in STRUCTURAL_ARCHETYPES
+    ]
+
+    template_names = list(STRUCTURAL_ARCHETYPES)
+    if len(active_rows) < len(template_names):
+        structure = template_names[len(active_rows)]
+        params = mutate_structural_params(STRUCTURAL_ARCHETYPES[structure]["params"], structure, rng, n_mutations=2)
+        hypothesis = f"explore structural template: {STRUCTURAL_ARCHETYPES[structure]['label']}"
+    elif active_kept and float(rng.random()) < 0.75:
+        best = max(active_kept, key=lambda r: float(r.get("Val_Sharpe", -999.0)))
+        structure = str(best["structure"])
+        params = mutate_structural_params(best["params"], structure, rng, n_mutations=2)
+        hypothesis = f"exploit structural {structure} from {best.get('experiment_id')}: low-DOF neighborhood mutation"
+    else:
+        structure = template_names[int(rng.integers(0, len(template_names)))]
+        params = mutate_structural_params(STRUCTURAL_ARCHETYPES[structure]["params"], structure, rng, n_mutations=2)
+        hypothesis = f"explore structural template: {STRUCTURAL_ARCHETYPES[structure]['label']}"
+
+    return {
+        "params": params,
+        "hypothesis": hypothesis,
+        "structure": structure,
+        "source": render_structural_strategy(params, hypothesis, structure),
+    }
+
+
+_STRUCTURAL_TEMPLATE = '''"""Mutable strategy candidate.
+
+The autonomous loop may rewrite only the code between EVOLVE-BLOCK markers.
+Signals are sparse end-of-day target weights: NaN means no order, while finite
+values are target percent weights for the next session.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+# EVOLVE-BLOCK-START
+HYPOTHESIS = @HYPOTHESIS@
+PARAMS = @PARAMS@
+STABILITY_PARAMS = @STABILITY@
+STRUCTURE = @STRUCTURE@
+
+
+def _zscore(frame: pd.DataFrame) -> pd.DataFrame:
+    mean = frame.mean(axis=1)
+    std = frame.std(axis=1).replace(0.0, np.nan)
+    return frame.sub(mean, axis=0).div(std, axis=0).clip(-2.5, 2.5)
+
+
+def _normalize(alpha: pd.DataFrame, cap: float) -> pd.DataFrame:
+    gross = alpha.sum(axis=1)
+    weights = alpha.div(gross.replace(0.0, np.nan), axis=0).fillna(0.0)
+    return weights.clip(lower=0.0, upper=cap)
+
+
+def _sparse_monthly(weights: pd.DataFrame, interval: int, warmup: int, events: pd.Series | None = None) -> pd.DataFrame:
+    if not len(weights):
+        return weights
+    interval = max(5, int(interval))
+    warmup = int(np.clip(warmup, 0, len(weights) - 1))
+    update = np.zeros(len(weights), dtype=bool)
+    update[warmup::interval] = True
+    update[warmup] = True
+    if events is not None:
+        event_update = events.reindex(weights.index).fillna(False).astype(bool).to_numpy(copy=True)
+        event_update[:warmup] = False
+        update |= event_update
+    mask = pd.DataFrame(np.repeat(update[:, None], len(weights.columns), axis=1), index=weights.index, columns=weights.columns)
+    return weights.where(mask)
+
+
+def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) -> pd.DataFrame:
+    """Return causal sparse target weights for one low-degree structural template."""
+    p = dict(PARAMS)
+    if params:
+        p.update(params)
+
+    close = data["close"].astype(float)
+    tradable = data.get("tradable", pd.DataFrame(1.0, index=close.index, columns=close.columns)).astype(float)
+    active = tradable.astype(bool)
+    signal_close = close.where(active)
+    returns = signal_close.pct_change(fill_method=None)
+    vol_window = int(p["vol_window"])
+    vol = returns.rolling(vol_window, min_periods=max(20, vol_window // 2)).std() * np.sqrt(252.0)
+    inv_vol = (1.0 / vol.replace(0.0, np.nan)).replace([np.inf, -np.inf], np.nan)
+    eligible = active & vol.notna()
+    rebalance_interval = int(p["rebalance_interval"])
+    allocation_events = None
+
+    if STRUCTURE == "trend_canary":
+        mom_lookback = int(p["mom_lookback"])
+        trend_window = int(p["trend_window"])
+        momentum = signal_close / signal_close.shift(mom_lookback) - 1.0
+        trend = signal_close / signal_close.rolling(trend_window, min_periods=max(40, trend_window // 2)).mean() - 1.0
+        score = 0.70 * _zscore(momentum) + 0.30 * _zscore(trend)
+        eligible_momentum = eligible & momentum.notna() & trend.notna()
+        rank = score.where(eligible_momentum).rank(axis=1, ascending=False, method="first")
+        selected = (rank <= int(p["top_n"])) & (momentum > 0.0)
+        alpha = inv_vol.where(selected & eligible_momentum, 0.0).fillna(0.0)
+        risk_weights = _normalize(alpha, float(p["max_weight"]))
+
+        spy = signal_close["SPY"] if "SPY" in signal_close.columns else signal_close.iloc[:, 0]
+        spy_trend = spy / spy.rolling(trend_window, min_periods=max(40, trend_window // 2)).mean() - 1.0
+        risk_on = (spy_trend > 0.0).fillna(False).astype(float)
+        weights = risk_weights.mul(risk_on, axis=0)
+        allocation_state = pd.Series(0, index=close.index, dtype=int)
+        allocation_state.loc[risk_on == 1.0] = 1
+
+        if "IEF" in weights.columns:
+            ief = signal_close["IEF"]
+            ief_momentum = ief / ief.shift(max(42, mom_lookback // 2)) - 1.0
+            use_defensive = (risk_on == 0.0) & (ief_momentum > 0.0)
+            weights.loc[use_defensive.fillna(False), :] = 0.0
+            weights.loc[use_defensive.fillna(False), "IEF"] = float(p["defensive_weight"])
+            allocation_state.loc[use_defensive.fillna(False)] = 2
+        allocation_events = allocation_state.ne(allocation_state.shift()).fillna(False)
+        warmup = max(mom_lookback, trend_window, vol_window) + 2
+
+    elif STRUCTURE == "monthly_parity":
+        rank = inv_vol.where(eligible).rank(axis=1, ascending=False, method="first")
+        selected = rank <= int(p["top_n"])
+        alpha = inv_vol.where(selected, 0.0).fillna(0.0)
+        weights = _normalize(alpha, float(p["max_weight"]))
+        expected_vol = (weights * vol.fillna(0.0)).sum(axis=1)
+        leverage = (float(p["vol_target"]) / expected_vol.replace(0.0, np.nan)).clip(0.0, 1.0).fillna(0.0)
+        weights = weights.mul(leverage, axis=0)
+        warmup = vol_window + 2
+
+    elif STRUCTURE == "defensive_parity":
+        defensive_names = [x for x in ("IEF", "TLT", "LQD", "GLD") if x in close.columns]
+        defensive_inv_vol = inv_vol.where(eligible)[defensive_names]
+        rank = defensive_inv_vol.rank(axis=1, ascending=False, method="first")
+        selected = rank <= min(4, len(defensive_names))
+        alpha = defensive_inv_vol.where(selected, 0.0).fillna(0.0)
+        defensive_weights = _normalize(alpha, float(p["max_weight"]))
+        weights = pd.DataFrame(0.0, index=close.index, columns=close.columns)
+        weights.loc[:, defensive_names] = defensive_weights
+        expected_vol = (weights * vol.fillna(0.0)).sum(axis=1)
+        leverage = (float(p["vol_target"]) / expected_vol.replace(0.0, np.nan)).clip(0.0, 1.0).fillna(0.0)
+        weights = weights.mul(leverage, axis=0)
+        warmup = vol_window + 2
+
+    else:
+        raise ValueError(f"unknown structural template {STRUCTURE}")
+
+    weights = weights * tradable
+    gross = weights.sum(axis=1)
+    overflow = gross > 1.0
+    if overflow.any():
+        weights.loc[overflow] = weights.loc[overflow].div(gross.loc[overflow], axis=0)
+    sparse = _sparse_monthly(weights.replace([np.inf, -np.inf], np.nan), rebalance_interval, warmup, allocation_events)
+    return sparse.clip(lower=0.0, upper=1.0)
+# EVOLVE-BLOCK-END
+
+
+def get_params() -> dict:
+    return dict(PARAMS)
+'''
+
+
+def render_structural_strategy(params: dict, hypothesis: str, structure: str) -> str:
+    if structure not in STRUCTURAL_ARCHETYPES:
+        raise ValueError(f"unknown structural template {structure}")
+    rendered = _STRUCTURAL_TEMPLATE.replace("@HYPOTHESIS@", repr(hypothesis))
+    rendered = rendered.replace("@PARAMS@", pprint.pformat(params, width=100, sort_dicts=True))
+    rendered = rendered.replace("@STABILITY@", repr(STRUCTURAL_ARCHETYPES[structure]["stability"]))
+    rendered = rendered.replace("@STRUCTURE@", repr(structure))
+    compile(rendered, "strategy_candidate.py", "exec")
+    return rendered

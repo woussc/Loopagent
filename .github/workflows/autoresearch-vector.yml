@@ -1,0 +1,70 @@
+name: autoresearch-vector
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  headless-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile package
+        run: python -m compileall -q 01_autoresearch_vector
+      - name: Verify headless CLI imports and round governance
+        run: python -m 01_autoresearch_vector.run_loop --iterations 0 --llm-provider none
+      - name: Compile all low-degree structural templates
+        shell: bash
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, '01_autoresearch_vector')
+          import mutation_engine
+          for structure, spec in mutation_engine.STRUCTURAL_ARCHETYPES.items():
+              source = mutation_engine.render_structural_strategy(spec['params'], spec['label'], structure)
+              compile(source, 'strategy_candidate.py', 'exec')
+              print(f'{structure}: compile ok')
+          PY
+      - name: Smoke sparse structural execution without market download
+        shell: bash
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, '01_autoresearch_vector')
+          import numpy as np
+          import pandas as pd
+          import data_loader
+          import evaluator
+          import mutation_engine
+
+          idx = pd.bdate_range('2022-01-03', '2024-11-29')
+          rng = np.random.default_rng(7)
+          close = pd.DataFrame(index=idx, columns=data_loader.UNIVERSE, dtype=float)
+          for j, column in enumerate(close.columns):
+              returns = rng.normal(0.0002 + 0.00002 * j, 0.008 + 0.0002 * (j % 5), len(idx))
+              close[column] = 100 * np.exp(np.cumsum(returns))
+          open_ = close.shift(1).fillna(close.iloc[0])
+          panel = {
+              'open': open_,
+              'high': pd.DataFrame(np.maximum(open_, close) * 1.001, index=idx, columns=close.columns),
+              'low': pd.DataFrame(np.minimum(open_, close) * 0.999, index=idx, columns=close.columns),
+              'close': close,
+              'volume': pd.DataFrame(1e6, index=idx, columns=close.columns),
+              'tradable': pd.DataFrame(1.0, index=idx, columns=close.columns),
+          }
+          for structure, spec in mutation_engine.STRUCTURAL_ARCHETYPES.items():
+              source = mutation_engine.render_structural_strategy(spec['params'], 'ci smoke', structure)
+              namespace = {}
+              exec(compile(source, 'strategy_candidate.py', 'exec'), namespace)
+              signals = namespace['generate_signals'](panel)
+              evaluator.validate_signals(signals, close)
+              result = evaluator.simulate_window(panel, signals, evaluator.VAL_START, evaluator.VAL_END)
+              assert signals.isna().any().any(), structure
+              assert np.isfinite(result['Sharpe']), structure
+              print(f"{structure}: sparse execution ok, Sharpe {result['Sharpe']:.3f}")
+          PY

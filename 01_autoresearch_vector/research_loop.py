@@ -32,8 +32,23 @@ import auditor  # noqa: E402
 import evaluator  # noqa: E402
 import mutation_engine  # noqa: E402
 
-SESSION_ID = "49493c7b74834fdc831cdb097e8bfab9"
-BRANCH = "session-1-autoresearch-vector"
+def detect_branch() -> str:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=REPO_ROOT,
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        branch = result.stdout.strip()
+        return branch if branch and branch != "HEAD" else "standalone"
+    except Exception:
+        return "standalone"
+
+
+SESSION_ID = os.environ.get("LOOPAGENT_SESSION_ID", "standalone")
+BRANCH = os.environ.get("LOOPAGENT_BRANCH") or detect_branch()
 CANDIDATE_PATH = ROOT / "strategy_candidate.py"
 STATE_PATH = REPO_ROOT / "STATE.md"
 EXPERIMENTS_PATH = REPO_ROOT / "EXPERIMENTS.jsonl"
@@ -101,13 +116,13 @@ def trial_rows(rows: list[dict]) -> list[dict]:
 
 
 def current_round_label(rows: list[dict]) -> str:
-    invalidated = []
+    terminal_rounds = set(evaluator.completed_round_numbers())
     for row in rows:
         if row.get("event") == "round_status" and row.get("status") == "invalidated_methodology_bug":
             match = re.fullmatch(r"v(\d+)", str(row.get("round", "")))
             if match:
-                invalidated.append(int(match.group(1)))
-    return f"v{max(invalidated) + 1}" if invalidated else "v1"
+                terminal_rounds.add(int(match.group(1)))
+    return f"v{max(terminal_rounds) + 1}" if terminal_rounds else "v1"
 
 
 def round_trial_rows(rows: list[dict], round_label: str) -> list[dict]:
@@ -115,16 +130,14 @@ def round_trial_rows(rows: list[dict], round_label: str) -> list[dict]:
 
 
 def worker_a(task_payload: dict) -> dict:
-    import mutation_engine
+    import mutation_providers
 
-    params, hypothesis = mutation_engine.propose_candidate(
-        task_payload["trial_index"], task_payload.get("prior_rows", []), seed=task_payload.get("seed", 734)
+    return mutation_providers.propose_with_provider(
+        task_payload.get("llm_provider", "none"),
+        task_payload["trial_index"],
+        task_payload.get("prior_rows", []),
+        seed=task_payload.get("seed", 734),
     )
-    return {
-        "params": params,
-        "hypothesis": hypothesis,
-        "source": mutation_engine.render_strategy(params, hypothesis),
-    }
 
 
 def worker_b(task_payload: dict) -> dict:
@@ -169,11 +182,22 @@ def summarize_failures(rows: list[dict]) -> list[str]:
 
 def next_hypotheses(rows: list[dict]) -> list[str]:
     proposals = []
+    hypothetical_rows = list(rows)
     start = len(trial_rows(rows))
+    round_label = current_round_label(rows)
     for i in range(start, start + 5):
         try:
-            _, hypothesis = mutation_engine.propose_candidate(i, rows, seed=734)
-            proposals.append(hypothesis)
+            proposal = mutation_engine.propose_structural_candidate(i, hypothetical_rows, seed=734)
+            proposals.append(proposal["hypothesis"])
+            hypothetical_rows.append(
+                {
+                    "experiment_id": f"{round_label}-hypothetical-{i}",
+                    "round": round_label,
+                    "structure": proposal.get("structure"),
+                    "keep_or_discard": "discard",
+                    "Val_Sharpe": -999.0,
+                }
+            )
         except Exception:
             proposals.append("repair mutation engine before continuing")
     return proposals[:5]
@@ -199,7 +223,7 @@ def write_state(best: dict | None, rows: list[dict], checkpoint_note: str = "") 
 ## Current best metrics
 
 {chr(10).join(best_lines)}
-- Trials completed in Session 1 vector loop: {len(trials)}
+- Trials completed in vector loop: {len(trials)}
 - Last commit hash: `{current_commit()}`
 - Active branch: `{BRANCH}`
 
@@ -238,8 +262,30 @@ def run_audits(pool: mp.pool.Pool, data: dict[str, pd.DataFrame]) -> dict:
     return auditor.combine_audits(*audits)
 
 
-def evaluate_trial(pool: mp.pool.Pool, data: dict[str, pd.DataFrame], trial_index: int, rows: list[dict]) -> dict:
-    proposal = pool.apply(worker_a, ({"trial_index": trial_index, "prior_rows": rows, "seed": 734},))
+def evaluate_trial(
+    pool: mp.pool.Pool,
+    data: dict[str, pd.DataFrame],
+    trial_index: int,
+    rows: list[dict],
+    llm_provider: str = "none",
+) -> dict:
+    try:
+        proposal = pool.apply(
+            worker_a,
+            ({"trial_index": trial_index, "prior_rows": rows, "seed": 734, "llm_provider": llm_provider},),
+        )
+    except Exception as exc:
+        reason = f"mutation provider exception: {type(exc).__name__}: {exc}"
+        return {
+            "params": {},
+            "hypothesis": f"{llm_provider} mutation proposal failed",
+            "structure": None,
+            "source": "",
+            "mutation_provider": llm_provider,
+            "audit": {"pass": False, "failure_reasons": [reason], "audits": []},
+            "evaluation": None,
+            "eval_failure": "",
+        }
     CANDIDATE_PATH.write_text(proposal["source"], encoding="utf-8")
     audit = run_audits(pool, data)
     try:
@@ -248,7 +294,7 @@ def evaluate_trial(pool: mp.pool.Pool, data: dict[str, pd.DataFrame], trial_inde
     except Exception as exc:
         evaluation = None
         eval_failure = f"evaluation exception: {type(exc).__name__}: {exc}"
-    return {**proposal, "audit": audit, "evaluation": evaluation, "eval_failure": eval_failure}
+    return {**proposal, "mutation_provider": llm_provider, "audit": audit, "evaluation": evaluation, "eval_failure": eval_failure}
 
 
 def experiment_row(
@@ -275,6 +321,8 @@ def experiment_row(
         "keep_or_discard": status,
         "failure_reason": failure_reason,
         "params": trial["params"],
+        "structure": trial.get("structure"),
+        "mutation_provider": trial.get("mutation_provider"),
         "stability_worst_drop": None,
         "base_commit": commit_before,
         "candidate_sha256": hashlib.sha256(trial["source"].encode("utf-8")).hexdigest(),
@@ -417,7 +465,12 @@ def resume_incumbent(rows: list[dict], data: dict[str, pd.DataFrame]) -> dict | 
     }
 
 
-def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
+def autonomous_loop(
+    iterations: int,
+    refresh: bool = False,
+    llm_provider: str = "none",
+    finalize_round: bool = False,
+) -> dict:
     rows = read_experiments()
     round_label = current_round_label(rows)
     if evaluator.final_result_path(round_label).exists():
@@ -443,7 +496,7 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
     try:
         for trial_index in range(start_index, iterations):
             commit_before = current_commit()
-            trial = evaluate_trial(pool, data, trial_index, rows)
+            trial = evaluate_trial(pool, data, trial_index, rows, llm_provider=llm_provider)
             clear_tmp_loop_files()
 
             if best is None:
@@ -502,10 +555,21 @@ def autonomous_loop(iterations: int, refresh: bool = False) -> dict:
         pool.join()
 
     if best is None:
-        raise RuntimeError("no candidate survived; cannot finalize")
+        restore_candidate()
+        write_state(None, rows, "No candidate survived; locked holdout not consumed.")
+        commit_paths(["STATE.md"], "Record autoresearch round without survivor")
+        push_branch()
+        return {"best": None, "rows": rows, "final": None, "final_commit": current_commit(), "completed": completed}
 
-    # Ensure any discard restore has returned the working tree to the incumbent.
+    # Iteration-only runs are the default for headless/local automation.  The
+    # locked holdout is consumed only when finalize_round is explicitly true.
     restore_candidate()
+    if not finalize_round:
+        write_state(best, rows, "Iteration checkpoint complete; locked holdout not consumed.")
+        checkpoint_commit = commit_paths(["STATE.md"], "Checkpoint autoresearch vector iteration state")
+        push_branch()
+        return {"best": best, "rows": rows, "final": None, "final_commit": checkpoint_commit, "completed": completed}
+
     final_machine = finalize(best, rows, round_label)
     write_state(best, rows, "Finalized after locked-holdout single run; see 01_autoresearch_vector/results/REPORT.md.")
     final_commit = commit_paths(
@@ -529,9 +593,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--iterations", type=int, default=15)
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--llm-provider", choices=("gemini", "openai", "anthropic", "ollama", "none"), default="none")
+    parser.add_argument("--finalize", action="store_true", help="consume this round's single locked-holdout evaluation")
     args = parser.parse_args()
-    result = autonomous_loop(iterations=args.iterations, refresh=args.refresh)
-    print(json.dumps({"completed": result["completed"], "final_commit": result["final_commit"], "best_experiment": result["best"]["experiment_id"]}, indent=2))
+    result = autonomous_loop(
+        iterations=args.iterations,
+        refresh=args.refresh,
+        llm_provider=args.llm_provider,
+        finalize_round=args.finalize,
+    )
+    best_experiment = result["best"]["experiment_id"] if result.get("best") else None
+    print(json.dumps({"completed": result["completed"], "final_commit": result["final_commit"], "best_experiment": best_experiment}, indent=2))
 
 
 if __name__ == "__main__":
