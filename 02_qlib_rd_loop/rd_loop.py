@@ -1246,6 +1246,12 @@ def qlib_topk_backtest(signal: pd.Series, start: str, end: str) -> tuple[dict, p
     future_calendar = list(D.calendar(start_time=start, end_time=end, future=True))
     if not future_calendar or pd.Timestamp(future_calendar[-1]) < pd.Timestamp(end):
         raise ValueError(f"future calendar does not cover requested backtest end {end}")
+    observed_calendar = list(D.calendar(start_time=end, end_time=end))
+    if not observed_calendar or pd.Timestamp(observed_calendar[-1]) != pd.Timestamp(end):
+        raise ValueError(f"requested backtest end {end} is a padded future date without observed calendar coverage")
+    terminal_quotes = D.features(["SPY"], ["$close"], start_time=end, end_time=end)
+    if terminal_quotes.empty or not np.isfinite(pd.to_numeric(terminal_quotes.iloc[:, 0], errors="coerce").dropna()).any():
+        raise ValueError(f"requested backtest end {end} has no observed SPY closing price")
     full_future = list(D.calendar(future=True))
     end_pos = [i for i, x in enumerate(full_future) if pd.Timestamp(x) == pd.Timestamp(end)]
     if not end_pos or end_pos[0] + 1 >= len(full_future):
