@@ -435,6 +435,24 @@ def _synthetic_public_etf_panel(start: str, end: str) -> pd.DataFrame:
     return pd.concat(rows, ignore_index=True)
 
 
+def panel_missing_tickers(panel: pd.DataFrame, tickers: list[str] | tuple[str, ...]) -> list[str]:
+    if panel is None or panel.empty or "ticker" not in panel.columns:
+        return [str(t).upper() for t in tickers]
+    present = {str(t).upper() for t in panel["ticker"].dropna().unique()}
+    return [str(t).upper() for t in tickers if str(t).upper() not in present]
+
+
+def write_panel_cache_if_complete(cache_path: Path, panel: pd.DataFrame, tickers: list[str] | tuple[str, ...], provenance: str) -> bool:
+    if panel_missing_tickers(panel, tickers):
+        return False
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    panel.to_parquet(cache_path, index=False)
+    Path(str(cache_path) + ".meta.json").write_text(
+        json.dumps({"provenance": provenance}, sort_keys=True), encoding="utf-8"
+    )
+    return True
+
+
 def download_public_etf_ohlcv(
     start: str = "2018-01-01",
     end: str | None = None,
@@ -504,13 +522,12 @@ def download_public_etf_ohlcv(
                 panel = pd.concat(rows, ignore_index=True)
                 panel["date"] = pd.to_datetime(panel["date"]).dt.tz_localize(None)
                 panel = panel.sort_values(["date", "ticker"]).reset_index(drop=True)
-                if cache_path is not None:
-                    cache_path.parent.mkdir(parents=True, exist_ok=True)
-                    panel.to_parquet(cache_path, index=False)
-                    Path(str(cache_path) + ".meta.json").write_text(
-                        json.dumps({"provenance": "public-etf-yfinance"}, sort_keys=True), encoding="utf-8"
-                    )
-                return panel, "public-etf-yfinance"
+                missing = panel_missing_tickers(panel, ETF_UNIVERSE)
+                if missing and cached_panel is not None and not panel_missing_tickers(cached_panel, ETF_UNIVERSE):
+                    return cached_panel, cached_provenance or "public-etf-cache-unknown"
+                if cache_path is not None and not missing:
+                    write_panel_cache_if_complete(cache_path, panel, ETF_UNIVERSE, "public-etf-yfinance")
+                return panel, "public-etf-yfinance" + ("-partial" if missing else "")
         except Exception:
             pass
 
@@ -594,13 +611,13 @@ def download_asset_ohlcv(
                 if rows:
                     panel = pd.concat(rows, ignore_index=True)
                     panel["date"] = pd.to_datetime(panel["date"]).dt.tz_localize(None)
-                    if cache_path is not None:
-                        cache_path.parent.mkdir(parents=True, exist_ok=True)
-                        panel.to_parquet(cache_path, index=False)
-                        Path(str(cache_path) + ".meta.json").write_text(
-                            json.dumps({"provenance": "asset-yfinance"}, sort_keys=True), encoding="utf-8"
-                        )
-                    return panel.sort_values(["date", "ticker"]).reset_index(drop=True), "asset-yfinance"
+                    panel = panel.sort_values(["date", "ticker"]).reset_index(drop=True)
+                    missing = panel_missing_tickers(panel, tickers)
+                    if missing and cached_panel is not None and not panel_missing_tickers(cached_panel, tickers):
+                        return cached_panel, cached_provenance or "asset-cache-unknown"
+                    if cache_path is not None and not missing:
+                        write_panel_cache_if_complete(cache_path, panel, tickers, "asset-yfinance")
+                    return panel, "asset-yfinance" + ("-partial" if missing else "")
         except Exception:
             pass
 

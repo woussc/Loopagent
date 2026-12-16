@@ -166,3 +166,31 @@ def test_track_errors_block_strategy_approval() -> None:
     overfit = SimpleNamespace(passed=True)
     assert not strategy_gate_approved(audit, overfit, {"passed": True}, {"artifact_ingestion": "bad parquet"})
     assert strategy_gate_approved(audit, overfit, {"passed": True}, {})
+
+
+def test_partial_download_does_not_overwrite_complete_asset_cache(tmp_path: Path, monkeypatch) -> None:
+    import yfinance as yf
+
+    dates = pd.bdate_range("2024-01-01", "2024-01-09")
+
+    def frame_for(tickers):
+        fields = ["Open", "High", "Low", "Close", "Volume"]
+        columns = pd.MultiIndex.from_product([fields, list(tickers)])
+        raw = pd.DataFrame(100.0, index=dates, columns=columns)
+        for ticker in tickers:
+            raw[("Volume", ticker)] = 1000.0
+        return raw
+
+    monkeypatch.setattr(yf, "download", lambda *args, **kwargs: frame_for(["AAA", "BBB"]))
+    _panel, provenance = download_asset_ohlcv(["AAA", "BBB"], "2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=True)
+    assert provenance == "asset-yfinance"
+    cache_file = next(tmp_path.glob("asset_ohlcv_*.parquet"))
+    assert set(pd.read_parquet(cache_file)["ticker"]) == {"AAA", "BBB"}
+
+    monkeypatch.setattr(yf, "download", lambda *args, **kwargs: frame_for(["AAA"]))
+    # Drop the metadata sidecar so the online path is forced to refresh the legacy cache.
+    Path(str(cache_file) + ".meta.json").unlink()
+    panel, refreshed_provenance = download_asset_ohlcv(["AAA", "BBB"], "2024-01-01", "2024-01-10", cache_dir=tmp_path, allow_network=True)
+    assert refreshed_provenance == "asset-cache-unknown"
+    assert set(panel["ticker"]) == {"AAA", "BBB"}
+    assert set(pd.read_parquet(cache_file)["ticker"]) == {"AAA", "BBB"}
