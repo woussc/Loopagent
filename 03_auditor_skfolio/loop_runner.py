@@ -55,23 +55,29 @@ def extract_json_payload(stdout: str) -> tuple[dict | None, str | None]:
     return None, "no JSON object found"
 
 
+def build_gatekeeper_command(audit_root: Path, gatekeeper_args: list[str]) -> list[str]:
+    return [sys.executable, str(MODULE_DIR / "gatekeeper_cli.py"), "--root", str(audit_root), *gatekeeper_args]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch upstream branches and run the autonomous auditor loop")
     parser.add_argument("--no-fetch", action="store_true", help="skip git fetch --all --prune")
+    parser.add_argument("--root", default=str(REPO_ROOT), help="repository checkout to fetch and audit")
     args, gatekeeper_args = parser.parse_known_args(argv)
+    audit_root = Path(args.root).resolve()
 
     fetch_status = {"attempted": False, "ok": False, "stderr_tail": "disabled"}
     if not args.no_fetch:
         try:
-            fetch_status = fetch_remote_refs(REPO_ROOT)
+            fetch_status = fetch_remote_refs(audit_root)
         except Exception as exc:
             fetch_status = {"attempted": True, "ok": False, "stderr_tail": f"{type(exc).__name__}: {exc}"}
 
-    cmd = [sys.executable, str(MODULE_DIR / "gatekeeper_cli.py"), *gatekeeper_args]
+    cmd = build_gatekeeper_command(audit_root, gatekeeper_args)
     try:
         proc = subprocess.run(
             cmd,
-            cwd=REPO_ROOT,
+            cwd=audit_root,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
