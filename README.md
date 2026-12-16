@@ -12,8 +12,8 @@ Loopagent is a controlled-autonomy quantitative research loop: deterministic mar
 | `02_research/` | Vectorized no-lookahead reference backtest; weights are shifted one bar. |
 | `03_auditor_skfolio/` | Approved-strategy scaffold, target checks, and lightweight PBO proxy. |
 | `04_nautilus_exec/` | NautilusTrader v2 event-driven catalog, strategy adapter, friction stress verifier, and controlled-autonomy risk guardrails. |
-| `.github/workflows/loop_watchdog.yml` | Push/PR/weekly CI watchdog: tests, leakage checks, ledger verification, cleanup, health summary, and optional weekly Devin session trigger. |
-| `orchestrator/` | Experiment ledger verification, artifact cleanup, health summary, and Devin v3 session/automation trigger script. |
+| `.github/workflows/loop_watchdog.yml` | Push/PR/weekly CI watchdog: tests, leakage checks, ledger verification, cleanup, health summary, optional weekly Devin session trigger, and guarded auto-merge. |
+| `orchestrator/` | Experiment ledger verification, artifact cleanup, health summary, hard-stop safety gates, and Devin v3 session/automation trigger script. |
 
 ## Exact dependency pin
 
@@ -84,6 +84,7 @@ Add:
 
 - Secret `DEVIN_API_KEY`: a Devin service-user or personal API token permitted to create sessions and manage organization automations.
 - Variable `DEVIN_ORG_ID`: the organization ID shown in Devin API settings. For this organization it is `org-4511980d60d641428348fe97640ed12c`.
+- Optional variable `ENABLE_AUTO_MERGE=true`: enables the guarded squash-merge job for Devin-authored PRs after `verify-loop` passes. Omit it or set any other value to keep manual merging.
 
 ### 2. Merge the watchdog workflow to `main`
 
@@ -98,6 +99,10 @@ GitHub Actions weekly schedules run from the default branch. Merge the PR contai
 7. on weekly runs only, calls `orchestrator/spawn_next_session.py --execute --spawn-if-met` when the credentials above exist.
 
 No API key is committed. Push and PR validation remain safe even when secrets are absent.
+
+When `ENABLE_AUTO_MERGE=true`, the `auto-merge` job runs only for same-repository Devin-authored PRs after `verify-loop` succeeds. Because `verify-loop` runs the full pytest suite, `tests/test_no_leakage.py` must already be green. The job then parses `04_nautilus_exec/risk_guardrails.py` and refuses to merge unless `PAPER_ONLY = True` is an explicit literal before squash-merging.
+
+Spawned-session prompts prepend `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md`, and instruct child sessions never to pause for permission on bug fixes, review comments, or hypothesis selection. The orchestrator hard-stops automatic spawning when either hard gate is reached: a strategy passes all gates (`DSR >= 0.95`, `PBO <= 0.30`, and a positive 2-tick delayed-fill stress result), or more than 500 trials occur without such a pass.
 
 ### 3. Optionally create the native recurring Devin Automation
 

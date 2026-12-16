@@ -38,7 +38,6 @@ jobs:
       - name: Clean stale temporary artifacts
         run: python orchestrator/cleanup_artifacts.py --root . --max-age-days 7
 
-
       - name: Trigger next clean-context Devin session on weekly run
         if: github.event_name == 'schedule'
         env:
@@ -54,3 +53,38 @@ jobs:
       - name: Post health summary
         if: always()
         run: python orchestrator/health_summary.py --root .
+
+  auto-merge:
+    needs: verify-loop
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ vars.ENABLE_AUTO_MERGE == 'true' && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'devin-ai-integration[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Verify paper-only safety contract
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          tree = ast.parse(Path("04_nautilus_exec/risk_guardrails.py").read_text(encoding="utf-8"))
+          paper_only_true = False
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "PAPER_ONLY" for target in node.targets):
+                  paper_only_true = isinstance(node.value, ast.Constant) and node.value.value is True
+          if not paper_only_true:
+              raise SystemExit("PAPER_ONLY = True was not verified; refusing auto-merge")
+          print("PAPER_ONLY = True verified")
+          PY
+
+      - name: Squash merge passing Devin PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --squash

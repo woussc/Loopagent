@@ -41,6 +41,59 @@ def test_spawn_next_session_dry_run(capsys):
         assert "Loopagent" in out["payload"]["prompt"]
 
 
+def test_spawn_prompt_prepends_autonomy_context(capsys):
+    code = orch.main(["--root", str(Path.cwd())])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    prompt = out["payload"]["prompt"]
+    assert prompt.startswith("AUTONOMY_POLICY.md:")
+    assert prompt.index("AUTONOMY_POLICY.md:") < prompt.index("program.md:") < prompt.index("STATE.md:") < prompt.index("NEXT_HYPOTHESES.md:")
+    assert orch.AUTONOMY_INSTRUCTION in prompt
+
+
+def write_report(root: Path, *, dsr: float, pbo: float, sharpe: float = 1.0, fills: int = 1) -> None:
+    report_dir = root / "04_nautilus_exec"
+    report_dir.mkdir(parents=True)
+    report = {
+        "summary": {"best_sharpe": sharpe, "pbo": pbo, "dsr": dsr},
+        "stress_cases": {
+            orch.TWO_TICK_CASE: {
+                "best": {"event_sharpe": sharpe, "fills": fills},
+            }
+        },
+    }
+    (report_dir / "execution_stress_report.json").write_text(json.dumps(report))
+
+
+def write_trials(root: Path, count: int) -> None:
+    rows = [
+        {"experiment_id": f"trial-{idx}", "metrics": {"event_sharpe": 0.1}}
+        for idx in range(count)
+    ]
+    (root / "EXPERIMENTS.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def test_spawn_stops_after_all_gates_pass(tmp_path, capsys):
+    write_report(tmp_path, dsr=0.95, pbo=0.30)
+    write_trials(tmp_path, 1)
+    code = orch.main(["--root", str(tmp_path), "--execute"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert out["action"] == "skipped"
+    assert out["reason"] == "all_gates_passed"
+
+
+def test_spawn_stops_after_500_trials_without_pass(tmp_path, capsys):
+    write_report(tmp_path, dsr=0.0, pbo=1.0)
+    write_trials(tmp_path, 501)
+    code = orch.main(["--root", str(tmp_path), "--execute"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert out["action"] == "skipped"
+    assert out["reason"] == "max_trials_exceeded"
+    assert out["status"]["n_trials"] == 501
+
+
 def test_automation_config_is_rrule_start_session():
     cfg = orch.load_automation_config()
     automation = cfg["automation"]
@@ -51,6 +104,7 @@ def test_automation_config_is_rrule_start_session():
     assert condition["operator"] == "recurrence"
     assert condition["value"].startswith("FREQ=WEEKLY")
     assert automation["actions"][0]["type"] == "start_session"
+    assert automation["actions"][0]["session"]["bypass_approval"] is True
 
 
 def test_cleanup_dry_run_only_reports(tmp_path):

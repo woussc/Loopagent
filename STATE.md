@@ -1,6 +1,6 @@
 # Loopagent state
 
-Updated: 2026-12-15 UTC
+Updated: 2026-12-16 UTC
 
 ## Repository state
 
@@ -35,10 +35,13 @@ Current target helper: Sharpe `>= 0.8`, PBO `<= 0.5`.
 
 ## Operational status
 
-- `pytest`: 21 tests passed locally before PR preparation.
+- `pytest`: 24 tests passed locally after autonomy/orchestrator hardening.
 - `EXPERIMENTS.jsonl`: 9 execution iterations recorded, one per stress-case/dead-band combination.
 - Risk audit JSONL files: persisted under `04_nautilus_exec/artifacts/risk_audits/`.
 - GitHub watchdog: ready; weekly Devin spawning activates only when `DEVIN_API_KEY` secret and `DEVIN_ORG_ID` variable are configured and the workflow is merged to `main`.
+- Optional auto-merge: guarded by repository variable `ENABLE_AUTO_MERGE=true`, restricted to same-repository Devin-authored PRs, and blocked unless `verify-loop` passes and literal `PAPER_ONLY = True` is verified.
+- Orchestrator hard stops: automatic spawning stops once all gates pass (`DSR >= 0.95`, `PBO <= 0.30`, positive 2-tick delayed-fill stress result) or after more than 500 trials without a pass.
+- Child-session prompt: prepends `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md` and instructs sessions not to pause for permission on fixes, review comments, or hypothesis selection.
 - Native Devin Automation config: ready at `orchestrator/devin_automation_config.json`, not yet created in the Devin org.
 
 ## Safety constraints for the next session
