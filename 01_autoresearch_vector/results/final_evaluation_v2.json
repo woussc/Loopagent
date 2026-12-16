@@ -1,0 +1,70 @@
+{
+  "best_experiment": "v2-trial-036",
+  "hypothesis": "exploit best trial v1-trial-030: mutate max_gross 0.9703416771282753\u21921.0, regime_window 169\u2192220, w_avwap 0.8700593072658516\u21921.072990729387367",
+  "is": {
+    "CAGR": 0.06500065469601402,
+    "MaxDD": -0.12142183210548385,
+    "Sharpe": 0.8856982752510758,
+    "ann_vol": 0.07420086848012486,
+    "end": "2022-12-31",
+    "rows": 2014,
+    "start": "2015-01-01",
+    "total_return": 0.6537635069566994,
+    "turnover": 18.69702521253778
+  },
+  "locked": {
+    "CAGR": -0.041213583547039856,
+    "MaxDD": -0.08731986469872832,
+    "Sharpe": -0.4788589898314866,
+    "ann_vol": 0.08102017473024481,
+    "end": "2026-12-01",
+    "rows": 501,
+    "start": "2024-12-01",
+    "total_return": -0.08011428620613648,
+    "turnover": 23.023550758642717
+  },
+  "monte_carlo": {
+    "bust_probability": 0.002,
+    "bust_threshold": -0.25,
+    "maxdd_mean": -0.14916963449731424,
+    "maxdd_p95": -0.10746084486548946
+  },
+  "params": {
+    "carry_lookback": 141,
+    "max_gross": 1.0,
+    "max_weight": 0.18125440023681755,
+    "min_score": -0.05436261304708333,
+    "mom_lookback": 86,
+    "regime_strength": 0.65,
+    "regime_vol_cap": 0.38602752226808057,
+    "regime_window": 220,
+    "rev_lookback": 4,
+    "smooth_span": 5,
+    "top_n": 6,
+    "trend_window": 95,
+    "vol_target": 0.12,
+    "vol_window": 56,
+    "w_avwap": 1.072990729387367,
+    "w_carry": 0.032760203269618864,
+    "w_momentum": 0.3412918886175622,
+    "w_reversal": 0.0,
+    "w_trend": 0.11410834324455751
+  },
+  "stability": {
+    "base_IS_Sharpe": 0.8856982752510758,
+    "neighbors_tested": 10,
+    "pass": true,
+    "worst_sharpe_drop": 0.05605565850419756
+  },
+  "validation": {
+    "CAGR": 0.14813999953614188,
+    "MaxDD": -0.0707889879047533,
+    "Sharpe": 1.640266251881525,
+    "ann_vol": 0.08650622743448905,
+    "end": "2024-11-30",
+    "rows": 481,
+    "start": "2023-01-01",
+    "total_return": 0.3009958158023678,
+    "turnover": 23.05297122733958
+  }
+}

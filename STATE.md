@@ -8,7 +8,7 @@
 - Validation MaxDD: -7.08%
 - Validation annual one-way turnover: 23.05x
 - Trials completed in Session 1 vector loop: 41
-- Last commit hash: `1fb1f9e`
+- Last commit hash: `abec899`
 - Active branch: `session-1-autoresearch-vector`
 
 ## Active bottlenecks
@@ -31,7 +31,7 @@
 
 ## Self-review checkpoint
 
-Checkpoint after 41 trials: 12 kept; dominant failures: harness empty-reason bug false rejection (corrected at trial 16) (15x); validation Sharpe 1.440 did not improve incumbent 1.640 (1x); validation Sharpe 1.508 did not improve incumbent 1.616 (1x); validation Sharpe 1.523 did not improve incumbent 1.584 (1x); validation Sharpe 1.536 did not improve incumbent 1.625 (1x).
+Finalized after locked-holdout single run; see 01_autoresearch_vector/results/REPORT.md.
 
 ## Locked holdout control
 

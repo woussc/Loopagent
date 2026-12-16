@@ -1,208 +1,108 @@
 {
   "BTC-USD": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 4370,
+    "cache": "hit",
     "rows_out": 4370
   },
   "DIA": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "DOGE-USD": {
     "bad_ticks_removed": 3,
-    "cache": "downloaded",
-    "extreme_jumps": 3,
-    "first_date": "2017-11-09",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3310,
+    "cache": "hit",
     "rows_out": 3310
   },
   "EEM": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "EFA": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "ETH-USD": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2017-11-09",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3310,
+    "cache": "hit",
     "rows_out": 3310
   },
   "GLD": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "HYG": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "IEF": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "IWM": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "LQD": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "QQQ": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "SLV": {
     "bad_ticks_removed": 1,
-    "cache": "downloaded",
-    "extreme_jumps": 1,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "SOL-USD": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2020-04-10",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 2427,
+    "cache": "hit",
     "rows_out": 2427
   },
   "SPY": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "TLT": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "XLE": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "XLF": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "XLK": {
     "bad_ticks_removed": 0,
-    "cache": "downloaded",
-    "extreme_jumps": 0,
-    "first_date": "2014-12-15",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3008,
+    "cache": "hit",
     "rows_out": 3008
   },
   "XRP-USD": {
     "bad_ticks_removed": 2,
-    "cache": "downloaded",
-    "extreme_jumps": 2,
-    "first_date": "2017-11-09",
-    "impossible_ticks": 0,
-    "last_date": "2026-12-01",
-    "rows_in": 3310,
+    "cache": "hit",
     "rows_out": 3310
   },
   "panel": {
     "columns": 20,
     "first_date": "2015-01-02",
-    "last_date": "2024-11-29",
-    "rows": 2495
+    "last_date": "2026-12-01",
+    "rows": 2996
   }
 }
