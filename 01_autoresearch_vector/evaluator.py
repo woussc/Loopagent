@@ -290,6 +290,20 @@ def assert_round_registered(round_label: str) -> None:
         )
 
 
+def round_has_kept_candidate(round_label: str) -> bool:
+    if not EXPERIMENTS_PATH.exists():
+        return False
+    prefix = f"{round_label}-trial-"
+    for line in EXPERIMENTS_PATH.read_text(encoding="utf-8").splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if str(row.get("experiment_id", "")).startswith(prefix) and row.get("keep_or_discard") == "keep":
+            return True
+    return False
+
+
 def assert_locked_holdout_unused(round_label: str = "v1") -> None:
     assert_round_registered(round_label)
     final_path = final_result_path(round_label)
@@ -297,6 +311,11 @@ def assert_locked_holdout_unused(round_label: str = "v1") -> None:
         raise RuntimeError(
             f"locked holdout was already consumed; refusing to overwrite {final_path}. "
             "Start a new research round instead of rerunning round evidence."
+        )
+    if not round_has_kept_candidate(round_label):
+        raise RuntimeError(
+            f"round {round_label} has no kept candidate in EXPERIMENTS.jsonl; "
+            "selecting a survivor is required before consuming the locked holdout"
         )
 
 
