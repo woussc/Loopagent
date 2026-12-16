@@ -10,4 +10,4 @@ knowledge:
       python -m 04_nautilus_exec.execution_verifier --rows 120
   - name: orchestrator dry run
     contents: |
-      python orchestrator/spawn_next_session.py
+      python orchestrator/autonomous_runner.py

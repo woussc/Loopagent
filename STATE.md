@@ -28,22 +28,23 @@ Source: `04_nautilus_exec/execution_stress_report.json` generated from determini
 
 ## Target gate
 
-Current target helper: Sharpe `>= 0.8`, PBO `<= 0.5`.
+Hard autonomous success gate: `DSR >= 0.95`, `PBO <= 0.30`, and a positive finite 2-tick delayed-fill stress Sharpe with nonzero fills.
 
-- Sharpe target: met
+- Sharpe target: met by the loose research helper
 - PBO target: met
-- Watchdog weekly trigger uses `--spawn-if-met` deliberately so the loop remains continuous; the target state is still embedded in the next-session prompt.
+- Strict DSR success gate: not yet met
+- The autonomous runner re-reads this state before every mutation and stops before spawning work once the hard gate or the 500-trial cap is reached.
 
 ## Operational status
 
-- `pytest`: 26 tests passed locally after autonomy/orchestrator hardening and DSR instrumentation.
+- `pytest`: 37 tests passed locally after the Devin-free orchestrator refactor; `EXPERIMENTS.jsonl` verification is OK with 19 rows.
+- Runner smoke verification: `rule_based` dry-run succeeded; an execute-mode loser cycle and a forced winner commit cycle were validated in disposable git copies.
 - `EXPERIMENTS.jsonl`: 18 execution iterations recorded across two append-only stress-matrix runs.
 - Risk audit JSONL files: persisted under `04_nautilus_exec/artifacts/risk_audits/`.
-- GitHub watchdog: ready; weekly Devin spawning activates only when `DEVIN_API_KEY` secret and `DEVIN_ORG_ID` variable are configured and the workflow is merged to `main`.
-- Optional auto-merge: guarded by repository variable `ENABLE_AUTO_MERGE=true`, restricted to same-repository Devin-authored PRs, and blocked unless `verify-loop` passes and literal `PAPER_ONLY = True` is verified.
-- Orchestrator hard stops: automatic spawning stops once all gates pass (`DSR >= 0.95`, `PBO <= 0.30`, positive 2-tick delayed-fill stress result) or after more than 500 trials without a pass.
-- Child-session prompt: prepends `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md` and instructs sessions not to pause for permission on fixes, review comments, or hypothesis selection.
-- Native Devin Automation config: ready at `orchestrator/devin_automation_config.json`, not yet created in the Devin org.
+- Canonical orchestration: `orchestrator/autonomous_runner.py`, running in GitHub Actions on `ubuntu-latest` or locally with `LLM_PROVIDER` set to `gemini`, `openai`, `anthropic`, `openrouter`, `ollama`, or zero-cost `rule_based`.
+- Devin dependency: removed from the canonical loop. `orchestrator/legacy_devin.py` is retained only as optional legacy reference.
+- Optional auto-merge: guarded by repository variable `ENABLE_AUTO_MERGE=true`, restricted to same-repository automation-authored PRs, and blocked unless `verify-loop` passes and literal `PAPER_ONLY = True` is verified.
+- Mutation boundary: only numeric constants inside `EVOLVE-BLOCK` in `01_autoresearch_vector/strategy_candidate.py` are accepted; arbitrary LLM-generated executable code is rejected.
 
 ## Safety constraints for the next session
 

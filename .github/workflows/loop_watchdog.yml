@@ -4,6 +4,19 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      llm_provider:
+        description: "LLM provider for this manual run"
+        required: false
+        default: "rule_based"
+        type: choice
+        options:
+          - rule_based
+          - gemini
+          - openai
+          - anthropic
+          - openrouter
+          - ollama
   schedule:
     - cron: "0 13 * * 1"
 
@@ -38,27 +51,54 @@ jobs:
       - name: Clean stale temporary artifacts
         run: python orchestrator/cleanup_artifacts.py --root . --max-age-days 7
 
-      - name: Trigger next clean-context Devin session on weekly run
-        if: github.event_name == 'schedule'
-        env:
-          DEVIN_API_KEY: ${{ secrets.DEVIN_API_KEY }}
-          DEVIN_ORG_ID: ${{ vars.DEVIN_ORG_ID }}
-        run: |
-          if [ -n "$DEVIN_API_KEY" ] && [ -n "$DEVIN_ORG_ID" ]; then
-            python orchestrator/spawn_next_session.py --execute --spawn-if-met
-          else
-            echo "DEVIN_API_KEY or DEVIN_ORG_ID not configured; orchestrator remains in ready-to-enable mode."
-          fi
-
       - name: Post health summary
         if: always()
         run: python orchestrator/health_summary.py --root .
+
+  autonomous-loop:
+    needs: verify-loop
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Run autonomous mutation-evaluate-commit loop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LLM_PROVIDER: ${{ github.event.inputs.llm_provider || vars.LLM_PROVIDER }}
+          ENABLE_AUTO_MERGE: ${{ vars.ENABLE_AUTO_MERGE }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python orchestrator/autonomous_runner.py --execute --push --open-pr
 
   auto-merge:
     needs: verify-loop
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: ${{ vars.ENABLE_AUTO_MERGE == 'true' && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'devin-ai-integration[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ vars.ENABLE_AUTO_MERGE == 'true' && github.event_name == 'pull_request' && (github.event.pull_request.user.login == 'devin-ai-integration[bot]' || github.event.pull_request.user.login == 'github-actions[bot]') && github.event.pull_request.head.repo.full_name == github.repository }}
     permissions:
       contents: write
       pull-requests: write
@@ -84,7 +124,7 @@ jobs:
           print("PAPER_ONLY = True verified")
           PY
 
-      - name: Squash merge passing Devin PR
+      - name: Squash merge passing autonomous PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh pr merge "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --squash --match-head-commit "${{ github.event.pull_request.head.sha }}"

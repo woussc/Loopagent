@@ -27,7 +27,7 @@
     "actions": [
       {
         "type": "start_session",
-        "prompt": "Replaced dynamically by orchestrator/spawn_next_session.py",
+        "prompt": "Replaced dynamically by orchestrator/legacy_devin.py",
         "session": {
           "tags": ["loopagent", "self-trigger"],
           "bypass_approval": true

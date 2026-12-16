@@ -236,10 +236,11 @@ def run_stress_matrix(
     seed: int = 734,
     dead_bands: tuple[float, ...] = (0.0, 0.03, 0.06),
     write_artifacts: bool = True,
+    strategy_spec: AdaptedStrategySpec | None = None,
 ) -> dict[str, Any]:
     root = Path(root).resolve()
     specs = load_approved_strategies(root / "03_auditor_skfolio/results/approved_strategies.json")
-    spec = specs[0]
+    spec = strategy_spec or specs[0]
     frame = data_mod.generate_deterministic_ohlcv(rows=rows, seed=seed)
     experiments_path = root / "EXPERIMENTS.jsonl"
     report_path = root / "04_nautilus_exec/execution_stress_report.json"

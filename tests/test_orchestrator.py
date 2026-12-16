@@ -2,7 +2,7 @@ import importlib
 import json
 from pathlib import Path
 
-orch = importlib.import_module("orchestrator.spawn_next_session")
+orch = importlib.import_module("orchestrator.legacy_devin")
 verify_mod = importlib.import_module("orchestrator.verify_experiments")
 cleanup_mod = importlib.import_module("orchestrator.cleanup_artifacts")
 
@@ -31,7 +31,7 @@ def test_experiment_verifier_rejects_bad_jsonl(tmp_path):
     assert verify_mod.verify(path)["ok"] is False
 
 
-def test_spawn_next_session_dry_run(capsys):
+def test_legacy_devin_dry_run(capsys):
     code = orch.main(["--root", str(Path.cwd())])
     out = json.loads(capsys.readouterr().out)
     assert code == 0

@@ -1,6 +1,6 @@
 # Loopagent
 
-Loopagent is a controlled-autonomy quantitative research loop: deterministic market data, vectorized research, an execution verifier, risk guardrails, CI self-audit, and a Devin orchestration path for clean-context follow-up sessions.
+Loopagent is a controlled-autonomy quantitative research loop: deterministic market data, vectorized research, hostile audit checks, a NautilusTrader execution verifier, risk guardrails, and a provider-agnostic autonomous mutation runner. It runs without Devin in GitHub Actions, locally, or in Docker.
 
 > Repository bootstrap note: this repository was empty when `session-4-nautilus-orchestrator` started. During implementation, upstream session branches appeared; this branch vendors the inspected `origin/session-3-auditor-skfolio` copy of `03_auditor_skfolio/results/approved_strategies.json`. Its `approved_strategies` array is empty, so the execution adapter uses its verified fallback strategy.
 
@@ -9,11 +9,12 @@ Loopagent is a controlled-autonomy quantitative research loop: deterministic mar
 | Module | Purpose |
 |---|---|
 | `01_data/` | Deterministic OHLCV generation/loading and schema validation. |
+| `01_autoresearch_vector/` | Bounded `EVOLVE-BLOCK` parameter candidate mutated by the autonomous runner. |
 | `02_research/` | Vectorized no-lookahead reference backtest; weights are shifted one bar. |
-| `03_auditor_skfolio/` | Approved-strategy scaffold, target checks, and lightweight PBO proxy. |
+| `03_auditor_skfolio/` | Approved-strategy scaffold, target checks, leakage audit, and lightweight PBO proxy. |
 | `04_nautilus_exec/` | NautilusTrader v2 event-driven catalog, strategy adapter, friction stress verifier, and controlled-autonomy risk guardrails. |
-| `.github/workflows/loop_watchdog.yml` | Push/PR/weekly CI watchdog: tests, leakage checks, ledger verification, cleanup, health summary, optional weekly Devin session trigger, and guarded auto-merge. |
-| `orchestrator/` | Experiment ledger verification, artifact cleanup, health summary, hard-stop safety gates, and Devin v3 session/automation trigger script. |
+| `.github/workflows/loop_watchdog.yml` | Push/PR verification plus weekly/manual autonomous loop on `ubuntu-latest`; no `DEVIN_API_KEY` is required. |
+| `orchestrator/` | Provider-agnostic autonomous runner, experiment ledger verification, artifact cleanup, health summary, hard-stop gates, and optional legacy Devin script. |
 
 ## Exact dependency pin
 
@@ -24,8 +25,8 @@ Freqtrade was inspected only for operating patterns, not for backtesting logic:
 | Freqtrade pattern | Loopagent implementation |
 |---|---|
 | `dry_run` default | `PAPER_ONLY=True`; live order routing raises if disabled. |
-| `live_retrain_hours` / `train_period_days` adaptive cadence | Weekly watchdog/orchestrator evaluates current Sharpe/PBO state before constructing the next-session prompt. |
-| Telegram `enabled`/`token`/`chat_id` alert shape | Alerts are credential-free by default through GitHub step summaries; optional Devin Automation notification blocks can be configured outside the repo without committing tokens. |
+| `live_retrain_hours` / `train_period_days` adaptive cadence | Weekly/manual autonomous runner re-evaluates hard-stop state before every mutation. |
+| Telegram `enabled`/`token`/`chat_id` alert shape | Alerts are credential-free through GitHub step summaries and PRs; no alert tokens are committed. |
 | Exchange operational separation | NautilusTrader remains the only execution/backtest engine. |
 
 ## Current verified execution result
@@ -40,9 +41,11 @@ Generated with deterministic seed `734`, 120 daily bars, paper-only execution, a
 
 The vectorized reference Sharpe is `2.183` after matching the next-close entry timing; the latest multiple-testing-adjusted DSR proxy is `0.933` with PBO proxy `0.0`, so the strict `DSR >= 0.95` success gate is not yet met. The verifier iterates dead-bands `0.00`, `0.03`, and `0.06`, selects the lowest Sharpe decay per stress case, and appends every trial to `EXPERIMENTS.jsonl`. Full details are in `04_nautilus_exec/REPORT.md` and `04_nautilus_exec/execution_stress_report.json`.
 
-## Local verification runbook
+## 5-step Devin-free activation guide
 
-PowerShell on Windows:
+### 1. Clone and install
+
+Windows PowerShell:
 
 ```powershell
 git clone https://github.com/woussc/Loopagent.git
@@ -51,13 +54,9 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m pytest -q
-python -m 04_nautilus_exec.execution_verifier --rows 120
-python orchestrator/verify_experiments.py EXPERIMENTS.jsonl
-python orchestrator/spawn_next_session.py
 ```
 
-macOS/Linux or Git Bash:
+Linux/macOS/Git Bash:
 
 ```bash
 git clone https://github.com/woussc/Loopagent.git
@@ -66,78 +65,97 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m pytest -q
-python -m 04_nautilus_exec.execution_verifier --rows 120
-python orchestrator/verify_experiments.py EXPERIMENTS.jsonl
-python orchestrator/spawn_next_session.py
 ```
 
-The final orchestrator command is a safe dry run by default. It prints the exact v3 endpoint and payload without spawning a session.
-
-## Activate hands-free scheduled looping
-
-### 1. Configure GitHub Actions variables/secrets
-
-In GitHub: **Settings → Secrets and variables → Actions**.
-
-Add:
-
-- Secret `DEVIN_API_KEY`: a Devin service-user or personal API token permitted to create sessions and manage organization automations.
-- Variable `DEVIN_ORG_ID`: the organization ID shown in Devin API settings. For this organization it is `org-4511980d60d641428348fe97640ed12c`.
-- Optional variable `ENABLE_AUTO_MERGE=true`: enables the guarded squash-merge job for Devin-authored PRs after `verify-loop` passes. Omit it or set any other value to keep manual merging.
-
-### 2. Merge the watchdog workflow to `main`
-
-GitHub Actions weekly schedules run from the default branch. Merge the PR containing `.github/workflows/loop_watchdog.yml` into `main`. The workflow then:
-
-1. runs on every push and PR;
-2. runs weekly at `0 13 * * 1` UTC;
-3. runs the full pytest suite including `tests/test_no_leakage.py`;
-4. verifies `EXPERIMENTS.jsonl` integrity;
-5. cleans stale temporary artifacts;
-6. posts a GitHub step-summary health report;
-7. on weekly runs only, calls `orchestrator/spawn_next_session.py --execute --spawn-if-met` when the credentials above exist.
-
-No API key is committed. Push and PR validation remain safe even when secrets are absent.
-
-When `ENABLE_AUTO_MERGE=true`, the `auto-merge` job runs only for same-repository Devin-authored PRs after `verify-loop` succeeds. Because `verify-loop` runs the full pytest suite, `tests/test_no_leakage.py` must already be green. The job then parses `04_nautilus_exec/risk_guardrails.py` and refuses to merge unless `PAPER_ONLY = True` is an explicit literal before squash-merging.
-
-Spawned-session prompts prepend `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md`, and instruct child sessions never to pause for permission on bug fixes, review comments, or hypothesis selection. The orchestrator hard-stops automatic spawning when either hard gate is reached: a strategy passes all gates (`DSR >= 0.95`, `PBO <= 0.30`, and a positive 2-tick delayed-fill stress result), or more than 500 trials occur without such a pass.
-
-### 3. Optionally create the native recurring Devin Automation
-
-The GitHub weekly trigger above is the canonical hands-free path because it re-evaluates the hard-stop gates before every spawn. The static native Devin Automation cannot re-evaluate repo state by itself; do not use it as the primary loop unless a repo-readable preflight credential is configured for that automation.
-
-The repository includes a ready-to-enable v3 Automation payload at `orchestrator/devin_automation_config.json` using `schedule:recurring` with RRULE `FREQ=WEEKLY;BYDAY=MO;BYHOUR=13;BYMINUTE=0` and action type `start_session`.
-
-PowerShell:
-
-```powershell
-$env:DEVIN_ORG_ID="org-4511980d60d641428348fe97640ed12c"
-$env:DEVIN_API_KEY="<paste-token-in-shell-only>"
-python orchestrator/spawn_next_session.py --execute --create-automation --spawn-if-met
-Remove-Item Env:DEVIN_API_KEY
-```
-
-Bash:
+Or use `make setup`, or Docker:
 
 ```bash
-export DEVIN_ORG_ID="org-4511980d60d641428348fe97640ed12c"
-export DEVIN_API_KEY="<paste-token-in-shell-only>"
-python orchestrator/spawn_next_session.py --execute --create-automation --spawn-if-met
-unset DEVIN_API_KEY
+docker build -t loopagent:local .
 ```
 
-Use either the GitHub weekly trigger, the native Devin Automation, or both deliberately. Running both can create duplicate weekly sessions.
+### 2. Choose a provider
 
-## Controlled-autonomy safety contract
+No key is required for the zero-cost deterministic fallback:
 
-- `PAPER_ONLY=True` is the default in `04_nautilus_exec/risk_guardrails.py`.
-- Live routing is intentionally unimplemented; disabling paper-only raises `RuntimeError`.
+```bash
+export LLM_PROVIDER=rule_based   # PowerShell: $env:LLM_PROVIDER="rule_based"
+python orchestrator/autonomous_runner.py
+```
+
+For an LLM-backed run locally, set one provider and its key, for example:
+
+```bash
+export LLM_PROVIDER=gemini
+export GEMINI_API_KEY="<paste-token-in-shell-only>"
+python orchestrator/autonomous_runner.py --execute
+unset GEMINI_API_KEY
+```
+
+Supported providers are `gemini`, `openai`, `anthropic`, `openrouter`, `ollama`, and `rule_based`. Missing or invalid API output falls back deterministically to `rule_based`.
+
+### 3. Configure GitHub for cloud automation
+
+Merge this branch's workflow to `main` because scheduled GitHub Actions run from the default branch. Then open **Settings → Secrets and variables → Actions** and add either or both of:
+
+- Secret `GEMINI_API_KEY`
+- Secret `OPENAI_API_KEY`
+
+Optionally add variable `LLM_PROVIDER` (`gemini`, `openai`, `anthropic`, `openrouter`, or `rule_based`). If no secret is present, omit it or use `rule_based`; the loop still runs at zero API cost. Optionally set `ENABLE_AUTO_MERGE=true` to squash-merge passing same-repository automation PRs after verification and the literal `PAPER_ONLY = True` check.
+
+`ANTHROPIC_API_KEY` and `OPENROUTER_API_KEY` secrets are also supported if those providers are selected.
+
+### 4. Run or schedule the loop
+
+Manual cloud run: **Actions → loop-watchdog → Run workflow**, optionally selecting a provider. Weekly cloud run: automatic every Monday at 13:00 UTC. The GitHub job runs `orchestrator/autonomous_runner.py` directly on `ubuntu-latest` and uses only `GITHUB_TOKEN` to push winning `auto-loop/run-<timestamp>` branches and open PRs.
+
+Local commands:
+
+```bash
+make audit          # pytest + experiment-ledger verification
+make stress-test    # deterministic Nautilus 0/1/2-tick stress matrix
+make run-loop       # one local mutation/evaluation cycle
+```
+
+Windows without `make` can use:
+
+```powershell
+python -m pytest -q
+python orchestrator/verify_experiments.py EXPERIMENTS.jsonl
+python -m 04_nautilus_exec.execution_verifier --rows 120
+python orchestrator/autonomous_runner.py --execute
+```
+
+Docker:
+
+```bash
+docker run --rm -e LLM_PROVIDER -e GEMINI_API_KEY -e OPENAI_API_KEY loopagent:local
+```
+
+### 5. Inspect results
+
+Each run prints a JSON outcome: `skipped`, `discarded`, or `winner`. Winners update `EXPERIMENTS.jsonl`, `STATE.md`, `04_nautilus_exec/execution_stress_report.json`, and `04_nautilus_exec/REPORT.md`, then commit on an `auto-loop/run-<timestamp>` branch. In GitHub Actions, a winner is pushed and opened as a PR with `GITHUB_TOKEN`; losers are restored and discarded without a commit. If `ENABLE_AUTO_MERGE=true`, the same verified job attempts a head-SHA-pinned squash merge immediately because PRs opened by `GITHUB_TOKEN` do not reliably trigger separate pull-request workflows.
+
+## Autonomous-runner safety contract
+
+The runner reads `AUTONOMY_POLICY.md`, `program.md`, `STATE.md`, and `NEXT_HYPOTHESES.md` before proposing a mutation. It accepts only numeric constant assignments inside `EVOLVE-BLOCK` in `01_autoresearch_vector/strategy_candidate.py`; arbitrary LLM-generated executable code is rejected by AST validation.
+
+Automatic iteration stops before mutation when either hard stop is reached:
+
+- all success gates pass: `DSR >= 0.95`, `PBO <= 0.30`, and the 2-tick delayed-fill stress candidate has positive finite Sharpe with nonzero fills;
+- more than 500 cumulative trials occur without all gates passing.
+
+`PAPER_ONLY = True` is verified by AST before execution. Live routing is intentionally unimplemented; disabling paper-only raises `RuntimeError`.
+
+## Controlled-autonomy trading-risk contract
+
 - Position quantity, gross leverage, and daily turnover are hard-capped.
 - A daily-loss kill switch flattens and halts new risk.
 - Every order authorization, adjustment, rejection, day roll, and kill-switch event is written to JSONL under `04_nautilus_exec/artifacts/risk_audits/`.
 - Risk-reducing exits are not resized upward; authorization can only reduce or reject order quantity.
+
+## Legacy Devin compatibility
+
+`orchestrator/legacy_devin.py` remains only as an optional legacy reference. The canonical loop does not use Devin, `.devin/blueprint.yaml`, or any Devin credentials.
 
 ## Reproducibility notes
 
