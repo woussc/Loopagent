@@ -48,7 +48,11 @@ FULL_START = TRAIN_START
 FULL_END = HOLDOUT_END
 BURNIN_START = "2020-09-01"
 LABEL_EXPR = "Ref($close, -2)/Ref($close, -1) - 1"
+# The label spans the next two trading sessions.  Rows whose label window
+# touches the locked holdout must be purged from validation and final fitting.
+LABEL_FORWARD_SESSIONS = 2
 RANDOM_SEED = 734
+METHODOLOGY_VERSION = "strict_purge_terminal_v2"
 
 MIN_ABS_RANKIC = 0.02
 MIN_ICIR = 0.30
@@ -238,10 +242,11 @@ def evaluate_candidate_worker(payload: dict) -> dict:
         if factor.empty or label.empty:
             raise ValueError("empty factor or label panel")
 
+        purged_end = strict_validation_end()
         f = panel_to_long(factor, "value")
         y = panel_to_long(label, "value").rename(columns={"value": "label"})
-        f = f[(f["datetime"] >= VALID_START) & (f["datetime"] <= VALID_END)]
-        y = y[(y["datetime"] >= VALID_START) & (y["datetime"] <= VALID_END)]
+        f = f[(f["datetime"] >= VALID_START) & (f["datetime"] <= purged_end)]
+        y = y[(y["datetime"] >= VALID_START) & (y["datetime"] <= purged_end)]
         merged = f.merge(y, on=["datetime", "instrument"], how="inner")
         total_rows = int(len(merged))
         nan_rows = int(merged[["value", "label"]].isna().any(axis=1).sum())
@@ -447,6 +452,11 @@ def alpha158_cache_path(qlib_dir: Path) -> Path:
         path = qlib_dir / rel
         digest.update(str(rel).encode("utf-8"))
         digest.update(path.read_bytes() if path.exists() else b"missing")
+    features_dir = qlib_dir / "features"
+    for path in sorted(features_dir.glob("*/*.day.bin")) if features_dir.exists() else []:
+        stat = path.stat()
+        digest.update(str(path.relative_to(qlib_dir)).encode("utf-8"))
+        digest.update(str((stat.st_size, stat.st_mtime_ns)).encode("ascii"))
     return CACHE_DIR / f"alpha158_{digest.hexdigest()[:16]}.pkl"
 
 
@@ -490,6 +500,22 @@ def split_mask(index: pd.MultiIndex, start: str, end: str) -> np.ndarray:
     return np.asarray((dt >= pd.Timestamp(start)) & (dt <= pd.Timestamp(end)))
 
 
+def strict_validation_end() -> str:
+    """Last validation decision date whose two-session label ends before holdout."""
+    from qlib.data import D
+
+    calendar = [pd.Timestamp(x) for x in D.calendar(start_time=VALID_START, end_time=VALID_END)]
+    pre_holdout = [x for x in calendar if x < pd.Timestamp(HOLDOUT_START)]
+    if len(pre_holdout) <= LABEL_FORWARD_SESSIONS:
+        raise ValueError("not enough pre-holdout calendar rows to purge validation labels")
+    return str(pre_holdout[-1 - LABEL_FORWARD_SESSIONS].date())
+
+
+def strict_preholdout_fit_cutoff() -> pd.Timestamp:
+    """Rows on or after this date may have labels overlapping locked holdout."""
+    return pd.Timestamp(strict_validation_end()) + pd.Timedelta(days=1)
+
+
 def prepare_model_data(alpha: pd.DataFrame, feature_cols: list[str], extra: pd.DataFrame | None = None) -> dict:
     labels = fetch_forward_labels()
     data = alpha.copy()
@@ -499,9 +525,11 @@ def prepare_model_data(alpha: pd.DataFrame, feature_cols: list[str], extra: pd.D
             extra = extra.drop(columns=overlap)
         data = data.join(extra, how="left")
         feature_cols = feature_cols + [c for c in extra.columns if c not in feature_cols]
-    data = data.join(labels, how="inner")
+    # Keep terminal feature rows even when their forward labels do not yet
+    # exist.  Label-validity masks control training; inference must not lose
+    # otherwise usable end-of-sample rows.
+    data = data.join(labels, how="left")
     data = data.replace([np.inf, -np.inf], np.nan)
-    data = data.dropna(subset=["label"])
 
     raw_y = data["label"].astype(np.float32)
     y_mean = raw_y.groupby(level="datetime").transform("mean")
@@ -511,14 +539,19 @@ def prepare_model_data(alpha: pd.DataFrame, feature_cols: list[str], extra: pd.D
     x_raw = data[feature_cols]
     x_z = zscore_cross_section(x_raw)
     idx = data.index
+    label_valid = raw_y.notna().to_numpy()
+    purged_valid_end = strict_validation_end()
     parts = {
         "index": idx,
         "X": x_z,
         "y_z": y_z,
         "y_raw": raw_y,
         "feature_cols": feature_cols,
-        "train": split_mask(idx, TRAIN_START, TRAIN_END),
-        "valid": split_mask(idx, VALID_START, VALID_END),
+        "label_valid": label_valid,
+        "valid_end_requested": VALID_END,
+        "valid_end_effective": purged_valid_end,
+        "train": split_mask(idx, TRAIN_START, TRAIN_END) & label_valid,
+        "valid": split_mask(idx, VALID_START, purged_valid_end) & label_valid,
         "holdout": split_mask(idx, HOLDOUT_START, HOLDOUT_END),
     }
     return parts
@@ -528,28 +561,29 @@ def prediction_frame(index: pd.MultiIndex, values: np.ndarray, name: str) -> pd.
     return pd.Series(values, index=index, name=name)
 
 
-def fit_tabular_models(Xtr, ytr, Xv, yv) -> dict:
+def fit_tabular_models(Xtr, ytr, Xv, yv, model_config: dict | None = None) -> dict:
     from sklearn.linear_model import Ridge
     import lightgbm as lgb
 
+    cfg = model_config or {}
     Xtr_arr = np.ascontiguousarray(np.asarray(Xtr), dtype=np.float32)
     ytr_arr = np.ascontiguousarray(np.asarray(ytr), dtype=np.float32)
     Xv_arr = np.ascontiguousarray(np.asarray(Xv), dtype=np.float32)
     yv_arr = np.ascontiguousarray(np.asarray(yv), dtype=np.float32)
 
-    ridge = Ridge(alpha=10.0, random_state=RANDOM_SEED)
+    ridge = Ridge(alpha=float(cfg.get("ridge_alpha", 10.0)), random_state=RANDOM_SEED)
     ridge.fit(Xtr_arr, ytr_arr)
 
     gbm = lgb.LGBMRegressor(
         objective="regression",
-        n_estimators=600,
-        learning_rate=0.04,
-        num_leaves=64,
-        max_depth=-1,
-        subsample=0.85,
-        colsample_bytree=0.75,
-        reg_lambda=8.0,
-        min_child_samples=80,
+        n_estimators=int(cfg.get("n_estimators", 600)),
+        learning_rate=float(cfg.get("learning_rate", 0.04)),
+        num_leaves=int(cfg.get("num_leaves", 64)),
+        max_depth=int(cfg.get("max_depth", -1)),
+        subsample=float(cfg.get("subsample", 0.85)),
+        colsample_bytree=float(cfg.get("colsample_bytree", 0.75)),
+        reg_lambda=float(cfg.get("reg_lambda", 8.0)),
+        min_child_samples=int(cfg.get("min_child_samples", 80)),
         n_jobs=max(1, min(8, os.cpu_count() or 1)),
         random_state=RANDOM_SEED,
     )
@@ -563,14 +597,15 @@ def fit_tabular_models(Xtr, ytr, Xv, yv) -> dict:
     return {"ridge": ridge, "lightgbm": gbm}
 
 
-def ensemble_predictions(models: dict, X) -> pd.DataFrame:
+def ensemble_predictions(models: dict, X, lightgbm_weight: float = 0.65) -> pd.DataFrame:
     X_arr = np.ascontiguousarray(np.asarray(X), dtype=np.float32)
     pred = pd.DataFrame(index=np.arange(len(X_arr)))
     pred["ridge"] = models["ridge"].predict(X_arr)
     pred["lightgbm"] = models["lightgbm"].predict(X_arr)
-    # Validation-agnostic fixed weighting keeps model selection simple and auditable;
-    # LightGBM receives more weight because it can model nonlinear interactions.
-    pred["ensemble"] = 0.35 * pred["ridge"] + 0.65 * pred["lightgbm"]
+    # Fixed weighting keeps model combination auditable; remediation variants may
+    # regularize the nonlinear model's influence explicitly.
+    lightgbm_weight = float(lightgbm_weight)
+    pred["ensemble"] = (1.0 - lightgbm_weight) * pred["ridge"] + lightgbm_weight * pred["lightgbm"]
     return pred
 
 
@@ -585,10 +620,18 @@ def evaluate_predictions(index: pd.MultiIndex, preds: pd.DataFrame, y_raw: pd.Se
     return out
 
 
-def fit_expanding_window_models(X: pd.DataFrame, y_z: pd.Series, index: pd.MultiIndex, cutoff: pd.Timestamp) -> tuple[dict, dict]:
-    """Fit Ridge/LightGBM on data strictly before cutoff with an interior temporal tail for early stopping."""
+def fit_expanding_window_models(
+    X: pd.DataFrame,
+    y_z: pd.Series,
+    index: pd.MultiIndex,
+    cutoff: pd.Timestamp,
+    label_valid: np.ndarray | None = None,
+    model_config: dict | None = None,
+) -> tuple[dict, dict]:
+    """Fit Ridge/LightGBM on label-valid data strictly before cutoff."""
     dates = index.get_level_values("datetime")
-    hist_pos = np.where((dates >= pd.Timestamp(TRAIN_START)) & (dates < cutoff))[0]
+    eligible = np.ones(len(dates), dtype=bool) if label_valid is None else np.asarray(label_valid, dtype=bool)
+    hist_pos = np.where((dates >= pd.Timestamp(TRAIN_START)) & (dates < cutoff) & eligible)[0]
     if len(hist_pos) < 1000:
         raise ValueError(f"insufficient training history before {cutoff}: {len(hist_pos)} rows")
     unique_dates = np.array(sorted(dates[hist_pos].unique()))
@@ -599,10 +642,11 @@ def fit_expanding_window_models(X: pd.DataFrame, y_z: pd.Series, index: pd.Multi
     tail_pos = hist_pos[hist_dates >= tail_start]
     if len(core_pos) == 0 or len(tail_pos) == 0:
         core_pos, tail_pos = hist_pos, hist_pos
-    models = fit_tabular_models(X.iloc[core_pos], y_z.iloc[core_pos], X.iloc[tail_pos], y_z.iloc[tail_pos])
+    cfg = model_config or {}
+    models = fit_tabular_models(X.iloc[core_pos], y_z.iloc[core_pos], X.iloc[tail_pos], y_z.iloc[tail_pos], cfg)
     from sklearn.linear_model import Ridge
 
-    ridge_full = Ridge(alpha=10.0, random_state=RANDOM_SEED)
+    ridge_full = Ridge(alpha=float(cfg.get("ridge_alpha", 10.0)), random_state=RANDOM_SEED)
     ridge_full.fit(
         np.ascontiguousarray(np.asarray(X.iloc[hist_pos]), dtype=np.float32),
         np.ascontiguousarray(np.asarray(y_z.iloc[hist_pos]), dtype=np.float32),
@@ -619,22 +663,30 @@ def fit_expanding_window_models(X: pd.DataFrame, y_z: pd.Series, index: pd.Multi
     return models, meta
 
 
-def rolling_validation_predictions(X: pd.DataFrame, y_z: pd.Series, index: pd.MultiIndex, valid_mask: np.ndarray) -> tuple[pd.DataFrame, list[dict]]:
+def rolling_validation_predictions(
+    X: pd.DataFrame,
+    y_z: pd.Series,
+    index: pd.MultiIndex,
+    valid_mask: np.ndarray,
+    label_valid: np.ndarray | None = None,
+    model_config: dict | None = None,
+) -> tuple[pd.DataFrame, list[dict]]:
     """Generate validation predictions with annual expanding-origin refits using only prior data."""
     valid_pos = np.where(valid_mask)[0]
     dates = index.get_level_values("datetime")
     out = pd.DataFrame(np.nan, index=valid_pos, columns=["ridge", "lightgbm", "ensemble"], dtype=np.float32)
     fit_log = []
+    cfg = model_config or {}
+    lgb_weight = float(cfg.get("lightgbm_weight", 0.65))
     for year in sorted(set(dates[valid_pos].year)):
         target_pos = valid_pos[dates[valid_pos].year == year]
         cutoff = pd.Timestamp(dates[target_pos].min())
-        models, meta = fit_expanding_window_models(X, y_z, index, cutoff)
-        fold = ensemble_predictions(models, X.iloc[target_pos])
+        models, meta = fit_expanding_window_models(X, y_z, index, cutoff, label_valid=label_valid, model_config=cfg)
+        fold = ensemble_predictions(models, X.iloc[target_pos], lightgbm_weight=lgb_weight)
         out.loc[target_pos, :] = fold.to_numpy(dtype=np.float32)
         meta.update({"prediction_year": int(year), "prediction_rows": int(len(target_pos))})
         fit_log.append(meta)
     return out, fit_log
-
 
 def metrics_for_positional_predictions(index: pd.MultiIndex, positions: np.ndarray, preds: pd.DataFrame, y_raw: pd.Series, split: str) -> dict:
     out = {}
@@ -662,6 +714,7 @@ def baseline_alpha158(qlib_dir: Path) -> dict:
     result = {
         "event": "alpha158_baseline",
         "session": "session-2-qlib-rd-loop",
+        "methodology_version": METHODOLOGY_VERSION,
         "features": len(feature_cols),
         "train_rows": int(tr.sum()),
         "validation_rows": int(va.sum()),
@@ -714,8 +767,8 @@ def update_state(rounds: list[dict], kept: list[dict], final: dict | None = None
         "## Temporal governance",
         "",
         f"- Train: {TRAIN_START} through {TRAIN_END}.",
-        f"- Validation: {VALID_START} through {VALID_END}.",
-        f"- Locked holdout: {HOLDOUT_START} through {HOLDOUT_END}; evaluate once only after model selection is frozen.",
+        f"- Validation: {VALID_START} through {VALID_END}, with the final two label-horizon sessions purged when evaluating or fitting against locked holdout.",
+        f"- Locked holdout: {HOLDOUT_START} through {HOLDOUT_END}; the original flawed run is invalidated and one user-authorized corrected superseding evaluation is frozen.",
         "- No forward filling or negative-lag factor references are permitted.",
         "",
         "## Autonomous R&D progress",
@@ -732,7 +785,7 @@ def update_state(rounds: list[dict], kept: list[dict], final: dict | None = None
             "",
             "## Locked holdout",
             "",
-            "- Locked holdout evaluation has been executed once and frozen.",
+            "- Corrected locked holdout evaluation has been executed and frozen; the original flawed evaluation is marked invalidated in `EXPERIMENTS.jsonl`.",
             f"- Net annualized return: {final.get('backtest', {}).get('annualized_return_net', 'n/a')}",
             f"- Net Sharpe: {final.get('backtest', {}).get('sharpe_net', 'n/a')}",
         ])
@@ -741,6 +794,8 @@ def update_state(rounds: list[dict], kept: list[dict], final: dict | None = None
 
 
 def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], final: dict | None = None) -> None:
+    temporal = (final or {}).get("temporal_governance") or {}
+    validation_end_display = temporal.get("validation_end_effective", VALID_END)
     lines = [
         "# Qlib RD-Agent-Style Autonomous Factor-Mining Report",
         "",
@@ -757,7 +812,7 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
         "| split | start | end | use |",
         "|---|---:|---:|---|",
         f"| train | {TRAIN_START} | {TRAIN_END} | model fitting |",
-        f"| validation | {VALID_START} | {VALID_END} | factor audit, early stopping, permutation pruning |",
+        f"| validation | {VALID_START} | {validation_end_display} | factor audit, early stopping, permutation pruning (purged end) |",
         f"| locked holdout | {HOLDOUT_START} | {HOLDOUT_END} | one final evaluation |",
         "",
     ]
@@ -789,7 +844,9 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
             f"| `{f.get('name')}` | {f.get('family')} | {m.get('rank_ic', float('nan')):.4f} | {m.get('icir', float('nan')):.4f} | {m.get('turnover', float('nan')):.4f} | {m.get('max_existing_corr', 0):.4f} |"
         )
     if not kept:
-        trials = [e for e in read_experiments() if e.get("event") == "factor_trial"]
+        all_trials = [e for e in read_experiments() if e.get("event") == "factor_trial"]
+        current_trials = [e for e in all_trials if e.get("methodology_version") == METHODOLOGY_VERSION]
+        trials = current_trials or [e for e in all_trials if e.get("status") != "invalidated_leakage_bug"]
         ranked = sorted(
             trials,
             key=lambda e: abs((e.get("metrics") or {}).get("rank_ic", 0.0)),
@@ -822,19 +879,41 @@ def write_report(baseline: dict | None, rounds: list[dict], kept: list[dict], fi
             f"- Input features after permutation pruning: {final.get('pruned_feature_count')} of {final.get('initial_feature_count')}",
             f"- Kept evolved factors available to the model: {len(final.get('kept_factor_names', []))}",
             f"- Walk-forward validation ensemble RankIC: {vm.get('rank_ic', float('nan')):.4f}",
+            f"- Validation net Sharpe: {(final.get('validation_metrics', {}).get('backtest') or {}).get('sharpe_net', float('nan')):.4f}",
             f"- Holdout ensemble RankIC: {fm.get('rank_ic', float('nan')):.4f}",
             f"- Holdout net annualized return: {bt.get('annualized_return_net', float('nan')):.4f}",
             f"- Holdout net total return: {bt.get('total_return_net', float('nan')):.4f} vs benchmark {bt.get('benchmark_total_return', float('nan')):.4f}",
             f"- Holdout net Sharpe: {bt.get('sharpe_net', float('nan')):.4f}",
             f"- Holdout max drawdown: {bt.get('max_drawdown_net', float('nan')):.4f}",
             f"- Holdout turnover-cost model: open_cost={bt.get('open_cost')}, close_cost={bt.get('close_cost')}",
-            f"- Qlib terminal-step execution: requested end {bt.get('requested_end')}, final simulator step {bt.get('execution_end')} so the terminal interval ends on the requested date.",
+            f"- Qlib terminal-step execution: requested end {bt.get('requested_end')}, final simulator session {bt.get('execution_end')}, terminal interval ending {bt.get('terminal_interval_end')}.",
+            f"- Strict temporal purge: validation decision rows end {(final.get('temporal_governance') or {}).get('validation_end_effective')} so two-session labels never overlap locked holdout.",
         ])
+        remediation = final.get("validation_remediation") or []
+        if remediation:
+            lines.extend([
+                "",
+                "### Post-holdout validation-only remediation",
+                "",
+                "These iterations were run only because the corrected holdout met the predeclared degradation trigger. They are hypotheses for the next research loop and did not alter the corrected locked-holdout evaluation.",
+                "",
+                "| iteration | variant | features | validation RankIC | validation net Sharpe |",
+                "|---:|---|---:|---:|---:|",
+            ])
+            for row in remediation:
+                met = row.get("validation_metrics") or {}
+                ens = met.get("ensemble") or {}
+                vbt = met.get("backtest") or {}
+                lines.append(
+                    f"| {row.get('iteration')} | `{row.get('name')}` | {row.get('feature_count')} | {ens.get('rank_ic', float('nan')):.4f} | {vbt.get('sharpe_net', float('nan')):.4f} |"
+                )
     lines.extend([
         "",
         "## Leakage and reproducibility controls",
         "",
         "- Factor expressions are statically rejected if they contain negative `Ref` lags or forward-fill tokens.",
+        "- Validation decision rows are purged by the full two-session forward-label horizon before locked holdout, and final pre-holdout fitting uses the same purge cutoff.",
+        "- Terminal rows with current features but unavailable future labels are retained for inference while excluded from fitting and label-based metrics.",
         "- Rolling factors use a pre-validation burn-in window; rows with non-finite values are dropped, never forward-filled.",
         "- Redundancy is controlled with Spearman correlation against previously accepted factors.",
         "- Every kept and rejected trial is logged in `EXPERIMENTS.jsonl`; rejected scratch parquet artifacts are deleted after auditing.",
@@ -917,6 +996,7 @@ def run_factor_evolution(qlib_dir: Path, workers: int, auto_git: bool) -> tuple[
         for row in audited:
             row["event"] = "factor_trial"
             row["session"] = "session-2-qlib-rd-loop"
+            row["methodology_version"] = METHODOLOGY_VERSION
             row["agent_protocol"] = {
                 "researcher": "literature_informed_proposer",
                 "coder_tester": researcher_policy,
@@ -929,6 +1009,7 @@ def run_factor_evolution(qlib_dir: Path, workers: int, auto_git: bool) -> tuple[
         abs_ics = [abs((r.get("metrics") or {}).get("rank_ic", np.nan)) for r in audited]
         round_summary = {
             "round": round_idx,
+            "methodology_version": METHODOLOGY_VERSION,
             "trials": len(audited),
             "kept": len(round_kept),
             "rejected": len(rejected),
@@ -977,6 +1058,149 @@ def permutation_prune(models: dict, Xv: pd.DataFrame, yv_raw: pd.Series, index_v
     return pruned, imp
 
 
+def validation_signal_frame(index: pd.MultiIndex, positions: np.ndarray, preds: pd.DataFrame, column: str = "ensemble") -> pd.Series:
+    return prediction_frame(index[positions], preds.loc[positions, column].to_numpy(), column)
+
+
+def assess_holdout_degradation(validation_metrics: dict, final_backtest: dict, holdout_signal_metrics: dict) -> dict:
+    rank_ic = (holdout_signal_metrics.get("ensemble") or {}).get("rank_ic", np.nan)
+    validation_sharpe = (validation_metrics.get("backtest") or {}).get("sharpe_net", np.nan)
+    holdout_sharpe = final_backtest.get("sharpe_net", np.nan)
+    reasons = []
+    if not np.isfinite(rank_ic) or rank_ic <= MIN_ABS_RANKIC:
+        reasons.append(f"holdout_rank_ic<={MIN_ABS_RANKIC}")
+    if np.isfinite(validation_sharpe) and np.isfinite(holdout_sharpe) and holdout_sharpe < 0.5 * validation_sharpe:
+        reasons.append("holdout_net_sharpe<50%_of_validation_net_sharpe")
+    return {
+        "triggered": bool(reasons),
+        "reasons": reasons,
+        "holdout_rank_ic": rank_ic,
+        "validation_net_sharpe": validation_sharpe,
+        "holdout_net_sharpe": holdout_sharpe,
+    }
+
+
+def remediation_specs(importance: pd.DataFrame) -> list[dict]:
+    ranked = importance.sort_values("importance", ascending=False)["feature"].tolist()
+    return [
+        {
+            "iteration": 1,
+            "name": "top30_pruning_stronger_regularization",
+            "feature_count": min(30, len(ranked)),
+            "hypothesis": "A smaller positive-importance feature set plus stronger leaf, child-sample, and L2 constraints should reduce validation overfitting.",
+            "model_config": {
+                "ridge_alpha": 30.0,
+                "n_estimators": 500,
+                "learning_rate": 0.03,
+                "num_leaves": 24,
+                "subsample": 0.8,
+                "colsample_bytree": 0.55,
+                "reg_lambda": 32.0,
+                "min_child_samples": 160,
+                "lightgbm_weight": 0.55,
+            },
+        },
+        {
+            "iteration": 2,
+            "name": "top20_pruning_conservative_balanced_ensemble",
+            "feature_count": min(20, len(ranked)),
+            "hypothesis": "A still smaller feature set with a balanced Ridge/LightGBM ensemble should reduce variance from nonlinear interaction chasing.",
+            "model_config": {
+                "ridge_alpha": 100.0,
+                "n_estimators": 400,
+                "learning_rate": 0.025,
+                "num_leaves": 12,
+                "subsample": 0.75,
+                "colsample_bytree": 0.45,
+                "reg_lambda": 80.0,
+                "min_child_samples": 300,
+                "lightgbm_weight": 0.5,
+            },
+        },
+    ]
+
+
+def run_validation_remediation_iterations(parts: dict, importance: pd.DataFrame) -> list[dict]:
+    """Run validation-only pruning/regularization diagnostics after a degraded holdout.
+
+    These iterations are deliberately not used to alter the already executed
+    corrected holdout; they are logged as the next validation-only research step.
+    """
+    valid_pos = np.where(parts["valid"])[0]
+    strict_end = parts["valid_end_effective"]
+    ranked = importance.sort_values("importance", ascending=False)["feature"].tolist()
+    results = []
+    for spec in remediation_specs(importance):
+        cols = ranked[: spec["feature_count"]]
+        cfg = dict(spec["model_config"])
+        preds, fit_log = rolling_validation_predictions(
+            parts["X"][cols],
+            parts["y_z"],
+            parts["index"],
+            parts["valid"],
+            label_valid=parts["label_valid"],
+            model_config=cfg,
+        )
+        pre = metrics_for_positional_predictions(parts["index"], valid_pos, preds, parts["y_raw"], "validation")
+        raw_ic = (pre.get("ensemble") or {}).get("rank_ic", np.nan)
+        sign = -1.0 if np.isfinite(raw_ic) and raw_ic < 0 else 1.0
+        if sign < 0:
+            preds["ensemble"] = -preds["ensemble"]
+        metrics = metrics_for_positional_predictions(parts["index"], valid_pos, preds, parts["y_raw"], "validation")
+        signal = validation_signal_frame(parts["index"], valid_pos, preds)
+        backtest, _report = qlib_topk_backtest(signal, VALID_START, strict_end)
+        metrics["backtest"] = backtest
+        row = {
+            "event": "validation_remediation_iteration",
+            "session": "session-2-qlib-rd-loop",
+            "methodology_version": METHODOLOGY_VERSION,
+            "iteration": spec["iteration"],
+            "name": spec["name"],
+            "hypothesis": spec["hypothesis"],
+            "uses_holdout_features_or_labels": False,
+            "alters_corrected_holdout_evaluation": False,
+            "feature_count": len(cols),
+            "features": cols,
+            "model_config": cfg,
+            "orientation_sign": sign,
+            "pre_orientation_ensemble_rank_ic": raw_ic,
+            "validation_metrics": metrics,
+            "rolling_fit_log": fit_log,
+        }
+        append_experiment(row)
+        results.append(as_jsonable(row))
+        print(
+            f"remediation {spec['iteration']}: validation RankIC={(metrics.get('ensemble') or {}).get('rank_ic', np.nan):.4f} "
+            f"net Sharpe={backtest.get('sharpe_net', np.nan):.4f}",
+            flush=True,
+        )
+    return results
+
+
+def append_remediation_hypotheses(remediation: list[dict], degradation: dict) -> None:
+    if not remediation:
+        return
+    lines = [
+        "",
+        "## 2026-12-16 validation-only remediation after corrected locked holdout",
+        "",
+        f"- Trigger: {', '.join(degradation.get('reasons') or []) or 'not triggered'}.",
+        "- These iterations are post-holdout diagnostics for the next research loop; they did not alter the corrected locked-holdout evaluation.",
+    ]
+    for row in remediation:
+        metrics = row.get("validation_metrics") or {}
+        ensemble = metrics.get("ensemble") or {}
+        backtest = metrics.get("backtest") or {}
+        lines.append(
+            f"- Iteration {row.get('iteration')} `{row.get('name')}`: features={row.get('feature_count')}, "
+            f"validation RankIC={ensemble.get('rank_ic', float('nan')):.4f}, "
+            f"validation net Sharpe={backtest.get('sharpe_net', float('nan')):.4f}; "
+            f"hypothesis: {row.get('hypothesis')}"
+        )
+    with (ROOT / "NEXT_HYPOTHESES.md").open("a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
 def _stub_unused_cvxpy() -> None:
     """Avoid loading optional broken solver binaries for strategies we do not use."""
     if "cvxpy" not in sys.modules:
@@ -993,15 +1217,20 @@ def qlib_topk_backtest(signal: pd.Series, start: str, end: str) -> tuple[dict, p
     if list(sig.index.names) == ["instrument", "datetime"]:
         sig = sig.swaplevel().sort_index()
     strategy = TopkDropoutStrategy(signal=sig, topk=10, n_drop=2, method_sell="bottom", method_buy="top")
-    # Qlib represents each daily step as [day, next_day).  When the requested
-    # end is the final available calendar row, step through the penultimate row
-    # so the last step still terminates on the requested final trading day.
+    # Qlib represents each daily step as [day, next_day).  The dataset writes
+    # day_future.txt precisely so the terminal requested session has a right
+    # endpoint and its close-to-close return is included instead of truncated.
     from qlib.data import D
 
-    calendar = list(D.calendar(start_time=start, end_time=end))
+    future_calendar = list(D.calendar(start_time=start, end_time=end, future=True))
+    if not future_calendar or pd.Timestamp(future_calendar[-1]) < pd.Timestamp(end):
+        raise ValueError(f"future calendar does not cover requested backtest end {end}")
+    full_future = list(D.calendar(future=True))
+    end_pos = [i for i, x in enumerate(full_future) if pd.Timestamp(x) == pd.Timestamp(end)]
+    if not end_pos or end_pos[0] + 1 >= len(full_future):
+        raise ValueError(f"future calendar has no successor bar for terminal backtest session {end}")
+    terminal_interval_end = str(pd.Timestamp(full_future[end_pos[0] + 1]).date())
     execution_end = end
-    if calendar and pd.Timestamp(calendar[-1]) == pd.Timestamp(end) and len(calendar) > 1:
-        execution_end = str(pd.Timestamp(calendar[-2]).date())
     report, positions = backtest_daily(
         start_time=start,
         end_time=execution_end,
@@ -1037,6 +1266,7 @@ def qlib_topk_backtest(signal: pd.Series, start: str, end: str) -> tuple[dict, p
         "positions_end": int(len(positions)) if positions is not None else None,
         "requested_end": end,
         "execution_end": execution_end,
+        "terminal_interval_end": terminal_interval_end,
     }
     return metrics, report
 
@@ -1065,7 +1295,9 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
 
     Xp = X[pruned_cols]
     valid_positions = np.where(va)[0]
-    rolling_preds, rolling_fit_log = rolling_validation_predictions(Xp, y_z, parts["index"], va)
+    rolling_preds, rolling_fit_log = rolling_validation_predictions(
+        Xp, y_z, parts["index"], va, label_valid=parts["label_valid"]
+    )
     pre_orientation = metrics_for_positional_predictions(parts["index"], valid_positions, rolling_preds, y_raw, "validation")
     raw_ensemble_ic = (pre_orientation.get("ensemble") or {}).get("rank_ic", np.nan)
     ensemble_sign = -1.0 if np.isfinite(raw_ensemble_ic) and raw_ensemble_ic < 0 else 1.0
@@ -1075,13 +1307,19 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
     validation_metrics["ensemble_orientation_sign"] = ensemble_sign
     validation_metrics["pre_orientation_ensemble_rank_ic"] = raw_ensemble_ic
     validation_metrics["rolling_fit_log"] = rolling_fit_log
+    validation_signal = validation_signal_frame(parts["index"], valid_positions, rolling_preds)
+    validation_backtest, validation_report = qlib_topk_backtest(validation_signal, VALID_START, parts["valid_end_effective"])
+    validation_metrics["backtest"] = validation_backtest
 
     # Freeze model selection before reading holdout rows for evaluation.  The
     # production holdout model is then refit once on all pre-holdout history,
     # using only an interior pre-holdout tail for LightGBM early stopping.
     holdout_positions = np.where(ho)[0]
     holdout_index = parts["index"][ho]
-    models, final_fit_meta = fit_expanding_window_models(Xp, y_z, parts["index"], pd.Timestamp(HOLDOUT_START))
+    final_fit_cutoff = strict_preholdout_fit_cutoff()
+    models, final_fit_meta = fit_expanding_window_models(
+        Xp, y_z, parts["index"], final_fit_cutoff, label_valid=parts["label_valid"]
+    )
     holdout_fold = ensemble_predictions(models, Xp.iloc[holdout_positions])
     holdout_pred_df = pd.DataFrame(holdout_fold.to_numpy(), index=holdout_positions, columns=holdout_fold.columns)
     if ensemble_sign < 0:
@@ -1094,6 +1332,7 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
         "lightgbm": rank_ic_metrics(prediction_frame(holdout_index, holdout_pred_df.loc[holdout_positions, "lightgbm"].to_numpy(), "lightgbm"), holdout_y),
     }
     backtest_metrics, report = qlib_topk_backtest(ensemble_signal, HOLDOUT_START, HOLDOUT_END)
+    degradation = assess_holdout_degradation(validation_metrics, backtest_metrics, holdout_signal_metrics)
 
     # Persist model signals for validation and holdout.  Validation rows come
     # from annual expanding walk-forward refits; holdout rows come from the
@@ -1120,10 +1359,12 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
     out.to_parquet(SIGNALS_PATH, index=False)
     importance.to_csv(RESULTS_DIR / "permutation_importance.csv", index=False)
     report.to_csv(RESULTS_DIR / "holdout_qlib_backtest_report.csv")
+    validation_report.to_csv(RESULTS_DIR / "validation_qlib_backtest_report.csv")
 
     final = {
         "event": "locked_holdout_evaluation",
         "session": "session-2-qlib-rd-loop",
+        "methodology_version": METHODOLOGY_VERSION,
         "kept_factor_names": [r["factor"]["name"] for r in kept],
         "initial_feature_count": len(parts["feature_cols"]),
         "pruned_feature_count": len(pruned_cols),
@@ -1134,7 +1375,21 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
         "signals_path": str(SIGNALS_PATH),
         "lightgbm_best_iteration": int(getattr(models["lightgbm"], "best_iteration_", 0) or 0),
         "final_fit": final_fit_meta,
-        "training_protocol": "annual expanding walk-forward validation refits plus one final pre-holdout refit",
+        "training_protocol": "strictly purged validation labels, annual expanding walk-forward validation refits, and one final purged pre-holdout refit",
+        "temporal_governance": {
+            "label_forward_sessions": LABEL_FORWARD_SESSIONS,
+            "validation_end_requested": parts["valid_end_requested"],
+            "validation_end_effective": parts["valid_end_effective"],
+            "final_fit_cutoff": str(final_fit_cutoff.date()),
+            "terminal_unlabeled_rows_retained_for_inference": True,
+        },
+        "corrected_methodology": {
+            "supersedes_invalidated_evaluation": True,
+            "strict_purge_gap_sessions": LABEL_FORWARD_SESSIONS,
+            "terminal_session_return_included": True,
+            "terminal_unlabeled_inference_rows_retained": int((parts["holdout"] & ~parts["label_valid"]).sum()),
+        },
+        "degradation_assessment": degradation,
     }
     append_experiment(final)
     HOLDOUT_LOCK.write_text(
@@ -1156,6 +1411,39 @@ def final_ml_pipeline(qlib_dir: Path, kept: list[dict], rounds: list[dict], base
     )
     update_state(rounds, kept, final)
     write_report(baseline, rounds, kept, final)
+
+    remediation = []
+    if degradation["triggered"]:
+        print("corrected holdout degraded; running two validation-only remediation iterations", flush=True)
+        remediation = run_validation_remediation_iterations(parts, importance)
+        append_remediation_hypotheses(remediation, degradation)
+        append_experiment(
+            {
+                "event": "validation_remediation_completed",
+                "session": "session-2-qlib-rd-loop",
+                "trigger": degradation,
+                "iterations": len(remediation),
+                "validation_only": True,
+                "altered_corrected_holdout_evaluation": False,
+            }
+        )
+        final["validation_remediation"] = remediation
+        update_leaderboard(
+            kept,
+            rounds,
+            {
+                "baseline": baseline,
+                "final_model": {
+                    "pruned_feature_count": len(pruned_cols),
+                    "validation_metrics": validation_metrics,
+                    "holdout_signal_metrics": holdout_signal_metrics,
+                    "backtest": backtest_metrics,
+                    "validation_remediation": remediation,
+                },
+            },
+        )
+        update_state(rounds, kept, final)
+        write_report(baseline, rounds, kept, final)
     return as_jsonable(final)
 
 
