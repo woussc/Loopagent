@@ -4,7 +4,7 @@
 
 - No surviving strategy yet.
 - Trials completed in vector loop: 51
-- Last commit hash: `075b6ae`
+- Last commit hash: `4d9f7ef`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -30,10 +30,7 @@
 
 ## Self-review checkpoint
 
-Checkpoint after 51 trials: 12 kept; dominant failures: harness empty-reason bug false rejection (corrected at trial 16) (15x); mutation provider exception: RuntimeError: mutation provider HTTP 404: {
-  "error": {
-    "code": 404,
-    "me (10x); validation Sharpe 1.440 did not improve incumbent 1.640 (1x); validation Sharpe 1.508 did not improve incumbent 1.616 (1x); validation Sharpe 1.523 did not improve incumbent 1.584 (1x).
+No candidate survived; locked holdout not consumed.
 
 ## Locked holdout control
 
