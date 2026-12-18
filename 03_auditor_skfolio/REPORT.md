@@ -1,6 +1,6 @@
 # Hostile Statistical Auditor Report
 
-Generated: `2026-12-18T03:47:09Z`
+Generated: `2026-12-18T10:41:43Z`
 
 ## Executive verdict
 
@@ -42,7 +42,7 @@ Generated: `2026-12-18T03:47:09Z`
       "assets": "AAPL,ABBV,ABT,AMD,AMZN,AVGO,BAC,COST,CSCO,CVX,DIA,EEM,EFA,GLD,GOOGL,HD,HYG,IEF,IVV,IWD,IWF,IWM,JPM,KO,LLY,LQD,MA,MCD,META,MRK,MSFT,NFLX,NVDA,ORCL,PEP,PFE,PG,QQQ,RSP,SCHD,SLV,SPY,TLT,TMO,UNH,VOO,VTI,VTV,VUG,WMT,XBI,XLE,XLF,XLI,XLK,XLP,XLU,XLV,XLY,XOM"
     }
   ],
-  "n_trials_exact": 56,
+  "n_trials_exact": 61,
   "experiments_candidates": [
     "/home/runner/work/Loopagent/Loopagent/EXPERIMENTS.jsonl",
     "/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/data/upstream/main/EXPERIMENTS.jsonl",
@@ -87,7 +87,7 @@ Generated: `2026-12-18T03:47:09Z`
     "val_sharpe": 0.47960183317851235,
     "holdout_sharpe": 0.6210519375191417,
     "retention_ratio": 1.294932367966951,
-    "combined_dsr": 0.1262425612725534,
+    "combined_dsr": 0.1196597222295046,
     "pbo_method": "single_curve_retention_proxy",
     "market_data_provenance": "qlib_backtest_reports"
   }
@@ -98,7 +98,7 @@ Generated: `2026-12-18T03:47:09Z`
 
 | Metric | Value | Threshold | Verdict |
 |---|---:|---:|---|
-| Deflated Sharpe Ratio | 0.0692 | >= 0.950 | FAIL |
+| Deflated Sharpe Ratio | 0.0649 | >= 0.950 | FAIL |
 | Probability of Backtest Overfitting | 0.0000 | <= 0.300 | PASS |
 | OOS/IS Sharpe retention | 129.49% | >= 50% | PASS |
 | Random-entry null percentile | 45.60% | diagnostic | INFO |
@@ -112,10 +112,10 @@ No CPCV split details available.
 
 | allocator                    | passed   |   sharpe |   annualized_volatility |   max_drawdown |     cvar_95 |   crisis_2020_sharpe |   crisis_2022_sharpe |   synthetic_factor_shock_cvar_95 |   turnover_annualized |   net_sharpe_after_cost | diagnostics                                                 |
 |:-----------------------------|:---------|---------:|------------------------:|---------------:|------------:|---------------------:|---------------------:|---------------------------------:|----------------------:|------------------------:|:------------------------------------------------------------|
-| inverse_volatility           | True     |  1.28183 |               0.0325219 |     -0.0683309 | -0.00473913 |             1.95355  |             -2.19482 |                      -0.00481354 |              0.900565 |                 1.28183 | crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19 |
-| hierarchical_risk_parity     | True     |  1.64409 |               0.0164071 |     -0.0162611 | -0.0023567  |             4.57955  |              0       |                      -0.0024022  |              0.566493 |                 1.64409 | none                                                        |
-| distributionally_robust_cvar | True     |  1.06051 |               0.0783092 |     -0.137352  | -0.012013   |             0.660117 |             -1.78059 |                      -0.00572721 |              0.764539 |                 1.06051 | crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78 |
-| nested_clusters_cvar         | True     |  1.93479 |               0.0130313 |     -0.0132229 | -0.00185795 |             2.86235  |              0       |                      -0.00179174 |              0.652023 |                 1.93479 | none                                                        |
+| inverse_volatility           | True     |  1.28183 |               0.0325219 |     -0.0683317 | -0.00473913 |             1.95364  |             -2.19482 |                      -0.00481356 |              0.900563 |                 1.28183 | crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19 |
+| hierarchical_risk_parity     | True     |  1.64408 |               0.0164072 |     -0.0162613 | -0.0023567  |             4.57969  |              0       |                      -0.00240221 |              0.566499 |                 1.64408 | none                                                        |
+| distributionally_robust_cvar | True     |  1.06051 |               0.0783093 |     -0.137352  | -0.012013   |             0.660114 |             -1.78059 |                      -0.00572721 |              0.764539 |                 1.06051 | crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78 |
+| nested_clusters_cvar         | True     |  1.93482 |               0.0130313 |     -0.0132208 | -0.00185795 |             2.86297  |              0       |                      -0.00179175 |              0.651935 |                 1.93482 | none                                                        |
 
 ## skfolio primitives exercised
 
