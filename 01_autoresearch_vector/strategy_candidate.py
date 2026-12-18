@@ -11,22 +11,16 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'VUCA edge generator v1: multi-asset TSMOM + HYG/IEF credit dampener + fast-vol circuit breaker + sparse monthly rebalance'
-PARAMS = {'credit_floor': 0.65,
- 'credit_window': 126,
- 'crypto_max_weight': 0.08,
- 'max_weight': 0.2,
- 'min_trend': 0.05,
- 'mom_fast': 63,
- 'mom_med': 126,
- 'mom_slow': 252,
- 'rebalance_interval': 21,
- 'top_n': 8,
- 'vol_shock_mult': 1.75,
- 'vol_target': 0.1,
- 'vol_window': 42}
-STABILITY_PARAMS = ('mom_fast', 'mom_slow', 'vol_window', 'vol_target', 'rebalance_interval')
-STRUCTURE = 'vuca_tsmom_parity'
+HYPOTHESIS = 'Extending the trend filter to 210 trading days and smoothing volatility estimation to 84 days while concentrating into top 4 assets with a 0.45 defensive weight reduces whipsaw turnover and improves drawdown protection during protracted risk-off regimes.'
+PARAMS = {'defensive_weight': 0.45,
+ 'max_weight': 0.25,
+ 'mom_lookback': 147,
+ 'rebalance_interval': 25,
+ 'top_n': 4,
+ 'trend_window': 210,
+ 'vol_window': 84}
+STABILITY_PARAMS = ('mom_lookback', 'trend_window', 'rebalance_interval', 'max_weight')
+STRUCTURE = 'trend_canary'
 
 
 def _zscore(frame: pd.DataFrame) -> pd.DataFrame:

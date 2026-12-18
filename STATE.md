@@ -2,9 +2,13 @@
 
 ## Current best metrics
 
-- No surviving strategy yet.
-- Trials completed in vector loop: 51
-- Last commit hash: `4d9f7ef`
+- Best experiment: `v3-trial-052` — Extending the trend filter to 210 trading days and smoothing volatility estimation to 84 days while concentrating into top 4 assets with a 0.45 defensive weight reduces whipsaw turnover and improves drawdown protection during protracted risk-off regimes.
+- IS Sharpe: 1.006
+- Validation Sharpe: 0.495
+- Validation MaxDD: -31.44%
+- Validation annual one-way turnover: 6.06x
+- Trials completed in vector loop: 52
+- Last commit hash: `a214a70`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -22,15 +26,15 @@
 
 ## Next 5 untested hypotheses
 
-1. explore structural template: cross-asset trend with IEF/cash canary filter
-2. explore structural template: low-turnover monthly inverse-volatility parity
-3. explore structural template: vol-targeted defensive parity
-4. explore structural template: cross-asset trend with IEF/cash canary filter
-5. explore structural template: cross-asset trend with IEF/cash canary filter
+1. explore structural template: low-turnover monthly inverse-volatility parity
+2. explore structural template: vol-targeted defensive parity
+3. explore structural template: VUCA multi-asset TSMOM with HYG/IEF credit dampener and fast-vol circuit breaker
+4. explore structural template: low-turnover monthly inverse-volatility parity
+5. exploit structural trend_canary from v3-trial-052: low-DOF neighborhood mutation
 
 ## Self-review checkpoint
 
-No candidate survived; locked holdout not consumed.
+No checkpoint reached yet.
 
 ## Locked holdout control
 
