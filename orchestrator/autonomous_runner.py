@@ -184,7 +184,7 @@ def call_llm(provider: str, prompt: str, env: Mapping[str, str]) -> str:
         key = env.get("GEMINI_API_KEY", "")
         if not key:
             raise RuntimeError("GEMINI_API_KEY is not set")
-        model = env.get("GEMINI_MODEL", "gemini-2.0-flash")
+        model = env.get("GEMINI_MODEL", "gemini-4-hydrogen")
         data = post_json(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2}},
