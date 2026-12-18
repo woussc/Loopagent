@@ -158,7 +158,9 @@ def _load_vector_panel(repo_root: Path, offline: bool = False) -> tuple[dict[str
         sys.path.insert(0, str(vec_dir))
     import data_loader  # noqa: E402
 
-    panel, _ = data_loader.load_panel(force_refresh=False) if not offline else data_loader.load_panel(force_refresh=False)
+    # offline kept for caller compatibility; loader uses cache when refresh=False.
+    _ = offline
+    panel = data_loader.load_universe_panel(refresh=False)
     return panel, "yfinance_vector_universe"
 
 

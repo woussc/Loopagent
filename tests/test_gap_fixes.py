@@ -85,6 +85,30 @@ def test_gap2_vector_live_audit_runs_end_to_end():
     assert not artifacts["vector_live_audit_summary"].empty
 
 
+def test_gap2_load_vector_panel_uses_real_data_loader_api(monkeypatch):
+    # Regression (run #70): data_loader has load_universe_panel(refresh=...),
+    # not load_panel(force_refresh=...); injected-panel tests bypassed loader.
+    va = _load_module("vector_audit_loader_test", "03_auditor_skfolio/vector_audit.py")
+    vec_dir = str(REPO_ROOT / "01_autoresearch_vector")
+    if vec_dir not in sys.path:
+        sys.path.insert(0, vec_dir)
+    import data_loader
+
+    assert hasattr(data_loader, "load_universe_panel")
+    sentinel = {"close": pd.DataFrame({"SPY": [100.0]})}
+    calls = {}
+
+    def fake_load_universe_panel(refresh=False):
+        calls["refresh"] = refresh
+        return sentinel
+
+    monkeypatch.setattr(data_loader, "load_universe_panel", fake_load_universe_panel)
+    panel, provenance = va._load_vector_panel(REPO_ROOT)
+    assert panel is sentinel
+    assert provenance == "yfinance_vector_universe"
+    assert calls == {"refresh": False}
+
+
 def test_gap2_gatekeeper_and_workflow_wire_vector_live():
     gk_src = (REPO_ROOT / "03_auditor_skfolio/gatekeeper_cli.py").read_text(encoding="utf-8")
     ast.parse(gk_src)
