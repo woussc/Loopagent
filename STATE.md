@@ -7,8 +7,8 @@
 - Validation Sharpe: 1.525
 - Validation MaxDD: -6.27%
 - Validation annual one-way turnover: 0.93x
-- Trials completed in vector loop: 55
-- Last commit hash: `1ad0939`
+- Trials completed in vector loop: 56
+- Last commit hash: `5c800fe`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -20,7 +20,7 @@
     "me (10x)
 - validation Sharpe 0.450 did not improve incumbent 0.495 (1x)
 - validation Sharpe 1.440 did not improve incumbent 1.640 (1x)
-- validation Sharpe 1.479 did not improve incumbent 1.525 (1x)
+- validation Sharpe 1.469 did not improve incumbent 1.525 (1x)
 - Validation sample is short; parameter-neighbor instability and turnover are the main rejection causes.
 - Carry is only a total-return/volatility proxy because no financing, yield, or term-structure feed is in scope.
 
@@ -30,14 +30,14 @@
 2. explore structural template: VUCA multi-asset TSMOM with HYG/IEF credit dampener and fast-vol circuit breaker
 3. exploit structural monthly_parity from v3-trial-054: low-DOF neighborhood mutation
 4. exploit structural monthly_parity from v3-trial-054: low-DOF neighborhood mutation
-5. exploit structural monthly_parity from v3-trial-054: low-DOF neighborhood mutation
+5. explore structural template: VUCA multi-asset TSMOM with HYG/IEF credit dampener and fast-vol circuit breaker
 
 ## Self-review checkpoint
 
-Checkpoint after 55 trials: 14 kept; dominant failures: harness empty-reason bug false rejection (corrected at trial 16) (15x); mutation provider exception: RuntimeError: mutation provider HTTP 404: {
+Checkpoint after 56 trials: 14 kept; dominant failures: harness empty-reason bug false rejection (corrected at trial 16) (15x); mutation provider exception: RuntimeError: mutation provider HTTP 404: {
   "error": {
     "code": 404,
-    "me (10x); validation Sharpe 0.450 did not improve incumbent 0.495 (1x); validation Sharpe 1.440 did not improve incumbent 1.640 (1x); validation Sharpe 1.479 did not improve incumbent 1.525 (1x).
+    "me (10x); validation Sharpe 0.450 did not improve incumbent 0.495 (1x); validation Sharpe 1.440 did not improve incumbent 1.640 (1x); validation Sharpe 1.469 did not improve incumbent 1.525 (1x).
 
 ## Locked holdout control
 
