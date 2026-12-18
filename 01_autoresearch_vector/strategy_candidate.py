@@ -11,16 +11,10 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'Extending the trend filter to 210 trading days and smoothing volatility estimation to 84 days while concentrating into top 4 assets with a 0.45 defensive weight reduces whipsaw turnover and improves drawdown protection during protracted risk-off regimes.'
-PARAMS = {'defensive_weight': 0.45,
- 'max_weight': 0.25,
- 'mom_lookback': 147,
- 'rebalance_interval': 25,
- 'top_n': 4,
- 'trend_window': 210,
- 'vol_window': 84}
-STABILITY_PARAMS = ('mom_lookback', 'trend_window', 'rebalance_interval', 'max_weight')
-STRUCTURE = 'trend_canary'
+HYPOTHESIS = 'Replacing the binary canary filter with a 7-asset monthly inverse-volatility parity portfolio using a 63-day volatility window and an 11% volatility target should reduce whipsaw turnover and improve risk-adjusted returns through broader diversification.'
+PARAMS = {'max_weight': 0.18, 'rebalance_interval': 21, 'top_n': 7, 'vol_target': 0.11, 'vol_window': 63}
+STABILITY_PARAMS = ('vol_window', 'rebalance_interval', 'vol_target', 'max_weight')
+STRUCTURE = 'monthly_parity'
 
 
 def _zscore(frame: pd.DataFrame) -> pd.DataFrame:
