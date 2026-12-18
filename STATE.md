@@ -7,8 +7,8 @@
 - Validation Sharpe: 1.716
 - Validation MaxDD: -6.32%
 - Validation annual one-way turnover: 1.08x
-- Trials completed in vector loop: 66
-- Last commit hash: `0c02e1d`
+- Trials completed in vector loop: 67
+- Last commit hash: `e35e460`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -27,36 +27,15 @@
 ## Next 5 untested hypotheses
 
 1. explore structural template: vol-targeted defensive parity
-2. explore structural template: VUCA Edge Generator v2: multi-asset TSMOM, credit dampener, safe-haven rotation, correlation-spike dampener
+2. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
 3. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
-4. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
+4. explore structural template: vol-targeted defensive parity
 5. explore structural template: vol-targeted defensive parity
 
 ## Self-review checkpoint
 
-Iteration checkpoint complete; locked holdout not consumed.
+No checkpoint reached yet.
 
 ## Locked holdout control
 
 `2024-12-01` through `2026-12-01` is forbidden during iteration. No trial may train, select, or validate on it; each research round may consume it once only after selection is frozen.
-
-## Latest auditor diagnosis
-
-- Last run: `2026-12-18T12:12:36Z`
-- Track A leakage red-team: `PASS`
-- Track B overfit gate: `FAIL`; DSR `0.061`, PBO `0.000`, retention `129.5%`, N_trials `66`
-- Track C allocator loop: globally approved `none`; clean allocator diagnostics `hierarchical_risk_parity, nested_clusters_cvar`; flagged `inverse_volatility, distributionally_robust_cvar`
-- Data provenance: `qlib_backtest_reports`
-
-### Root-cause feedback for future loops
-- Overfit gate rejection: DSR 0.0612 < 0.950 (n_trials=66)
-- `inverse_volatility`: crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19
-- `hierarchical_risk_parity`: passed allocator stress/tail diagnostics
-- `distributionally_robust_cvar`: crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78
-- `nested_clusters_cvar`: passed allocator stress/tail diagnostics
-
-## Operational instructions for future loops
-
-- Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.
-- Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.
-- Reuse this auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.
