@@ -11,25 +11,10 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'VUCA Edge Generator Iteration 2: multi-asset TSMOM with HYG/IEF credit dampener, defensive safe-haven rotation into positively trending GLD/IEF/TLT when breadth or credit stress leaves risk budget unused, and a causal 21d-vs-126d correlation-spike gross dampener.'
-PARAMS = {'corr_excess_threshold': 0.15,
- 'corr_floor': 0.65,
- 'credit_floor': 0.65,
- 'credit_window': 126,
- 'crypto_max_weight': 0.08,
- 'defensive_cap': 0.5,
- 'max_weight': 0.2,
- 'min_trend': 0.05,
- 'mom_fast': 63,
- 'mom_med': 126,
- 'mom_slow': 252,
- 'rebalance_interval': 21,
- 'top_n': 8,
- 'vol_shock_mult': 1.75,
- 'vol_target': 0.1,
- 'vol_window': 42}
-STABILITY_PARAMS = ('mom_fast', 'mom_slow', 'vol_window', 'vol_target', 'rebalance_interval', 'defensive_cap', 'corr_floor')
-STRUCTURE = 'vuca_tsmom_parity'
+HYPOTHESIS = 'Broadening the monthly inverse-volatility parity basket to top_n=10 with a lower max_weight=0.15 reduces idiosyncratic concentration risk, while shortening vol_window to 63 trading days allows volatility targeting to adapt faster to regime shifts without increasing rebalance turnover.'
+PARAMS = {'max_weight': 0.15, 'rebalance_interval': 21, 'top_n': 10, 'vol_target': 0.11, 'vol_window': 63}
+STABILITY_PARAMS = ('vol_window', 'rebalance_interval', 'vol_target', 'max_weight')
+STRUCTURE = 'monthly_parity'
 
 
 def _zscore(frame: pd.DataFrame) -> pd.DataFrame:
