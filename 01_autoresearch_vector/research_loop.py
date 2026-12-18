@@ -344,7 +344,7 @@ def rejection_reasons(trial: dict, best_val: float) -> list[str]:
             reasons.append(trial["eval_failure"])
         return reasons or ["evaluation unavailable before keep/discard gate"]
     ev = trial["evaluation"]
-    is_sharpe = float(ev["in_sample"]["Sharpe"])
+    is_sharpe = float(ev["is"]["Sharpe"])
     val = float(ev["validation"]["Sharpe"])
     if is_sharpe < MIN_IS_SHARPE:
         reasons.append(f"in-sample Sharpe {is_sharpe:.3f} below VUCA floor {MIN_IS_SHARPE:.2f}")

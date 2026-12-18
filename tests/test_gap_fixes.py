@@ -31,6 +31,28 @@ def test_gap1_is_sharpe_floor_in_research_loop_and_prompt():
     assert "vuca_tsmom_parity" in mp_src
 
 
+def test_gap1_rejection_reasons_uses_evaluator_is_key():
+    # Regression (run #68): evaluator returns key "is", not "in_sample".
+    rl = _load_module("research_loop_test", "01_autoresearch_vector/research_loop.py")
+
+    def trial(is_sharpe: float) -> dict:
+        return {
+            "audit": {"failure_reasons": []},
+            "evaluation": {
+                "is": {"Sharpe": is_sharpe},
+                "validation": {"Sharpe": 1.50},
+                "stability": {"pass": True, "worst_sharpe_drop": 0.0},
+            },
+        }
+
+    below = rl.rejection_reasons(trial(0.427), best_val=1.00)
+    assert any("below VUCA floor 0.70" in r for r in below)
+
+    above = rl.rejection_reasons(trial(0.966), best_val=1.00)
+    assert not any("below VUCA floor" in r for r in above)
+    assert above == []
+
+
 def test_gap2_vector_live_audit_runs_end_to_end():
     va = _load_module("vector_audit_test", "03_auditor_skfolio/vector_audit.py")
     rng = np.random.default_rng(123)
