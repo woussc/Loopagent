@@ -106,7 +106,7 @@ def _call_gemini(prompt: str) -> str:
     key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not key:
         raise RuntimeError("GEMINI_API_KEY or GOOGLE_API_KEY is not set")
-   model = os.environ.get("LOOPAGENT_GEMINI_MODEL", "gemini-4-hydrogen")
+    model = os.environ.get("LOOPAGENT_GEMINI_MODEL", "gemini-4-hydrogen")
     response = _post_json(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
         {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2}},
