@@ -7,8 +7,8 @@
 - Validation Sharpe: 1.716
 - Validation MaxDD: -6.32%
 - Validation annual one-way turnover: 1.08x
-- Trials completed in vector loop: 63
-- Last commit hash: `abd88af`
+- Trials completed in vector loop: 64
+- Last commit hash: `108fee7`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -28,8 +28,8 @@
 
 1. explore structural template: vol-targeted defensive parity
 2. explore structural template: VUCA Edge Generator v2: multi-asset TSMOM, credit dampener, safe-haven rotation, correlation-spike dampener
-3. explore structural template: cross-asset trend with IEF/cash canary filter
-4. explore structural template: VUCA Edge Generator v2: multi-asset TSMOM, credit dampener, safe-haven rotation, correlation-spike dampener
+3. explore structural template: VUCA Edge Generator v2: multi-asset TSMOM, credit dampener, safe-haven rotation, correlation-spike dampener
+4. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
 5. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
 
 ## Self-review checkpoint
