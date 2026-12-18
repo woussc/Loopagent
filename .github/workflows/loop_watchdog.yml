@@ -142,6 +142,9 @@ jobs:
       - name: Run hostile auditor on Qlib reports
         run: python 03_auditor_skfolio/loop_runner.py --no-fetch --audit-only --signal-source qlib
 
+      - name: Run hostile auditor on live vector candidate
+        run: python 03_auditor_skfolio/loop_runner.py --no-fetch --audit-only --signal-source vector_live
+
       - name: Commit and open PR for real-data research updates
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
