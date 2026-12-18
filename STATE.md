@@ -8,7 +8,7 @@
 - Validation MaxDD: -7.40%
 - Validation annual one-way turnover: 0.83x
 - Trials completed in vector loop: 61
-- Last commit hash: `c72eb15`
+- Last commit hash: `fc825cd`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -34,10 +34,7 @@
 
 ## Self-review checkpoint
 
-Checkpoint after 61 trials: 15 kept; dominant failures: harness empty-reason bug false rejection (corrected at trial 16) (15x); mutation provider exception: RuntimeError: mutation provider HTTP 404: {
-  "error": {
-    "code": 404,
-    "me (10x); validation Sharpe 0.450 did not improve incumbent 0.495 (1x); validation Sharpe 0.716 did not improve incumbent 1.495 (1x); validation Sharpe 1.440 did not improve incumbent 1.640 (1x).
+Iteration checkpoint complete; locked holdout not consumed.
 
 ## Locked holdout control
 
