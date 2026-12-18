@@ -313,7 +313,7 @@ def experiment_row(
         "session": SESSION_ID,
         "branch": BRANCH,
         "hypothesis": trial["hypothesis"],
-        "N_trials_cumulative": trial_index + 1,
+        "N_trials_cumulative": trial_index if status == "crash" else trial_index + 1,
         "IS_Sharpe": None,
         "Val_Sharpe": None,
         "MaxDD": None,

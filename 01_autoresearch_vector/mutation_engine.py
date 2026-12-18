@@ -357,6 +357,42 @@ STRUCTURAL_ARCHETYPES = {
         "float_ranges": {"vol_target": (0.05, 0.14), "max_weight": (0.20, 0.45)},
         "stability": ("vol_window", "rebalance_interval", "vol_target", "max_weight"),
     },
+    "vuca_tsmom_parity": {
+        "label": "VUCA multi-asset TSMOM with HYG/IEF credit dampener and fast-vol circuit breaker",
+        "params": {
+            "mom_fast": 63,
+            "mom_med": 126,
+            "mom_slow": 252,
+            "vol_window": 42,
+            "credit_window": 126,
+            "credit_floor": 0.65,
+            "vol_shock_mult": 1.75,
+            "top_n": 8,
+            "min_trend": 0.05,
+            "rebalance_interval": 21,
+            "vol_target": 0.10,
+            "max_weight": 0.20,
+            "crypto_max_weight": 0.08,
+        },
+        "int_ranges": {
+            "mom_fast": (42, 84),
+            "mom_med": (84, 168),
+            "mom_slow": (189, 252),
+            "vol_window": (21, 63),
+            "credit_window": (63, 189),
+            "top_n": (5, 12),
+            "rebalance_interval": (15, 30),
+        },
+        "float_ranges": {
+            "credit_floor": (0.50, 0.85),
+            "vol_shock_mult": (1.50, 2.25),
+            "min_trend": (0.02, 0.12),
+            "vol_target": (0.07, 0.14),
+            "max_weight": (0.15, 0.28),
+            "crypto_max_weight": (0.05, 0.12),
+        },
+        "stability": ("mom_fast", "mom_slow", "vol_window", "vol_target", "rebalance_interval"),
+    },
 }
 
 
@@ -541,6 +577,89 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
         leverage = (float(p["vol_target"]) / expected_vol.replace(0.0, np.nan)).clip(0.0, 1.0).fillna(0.0)
         weights = weights.mul(leverage, axis=0)
         warmup = vol_window + 2
+
+    elif STRUCTURE == "vuca_tsmom_parity":
+        fast = int(p["mom_fast"])
+        med = int(p["mom_med"])
+        slow = int(p["mom_slow"])
+        r_fast = signal_close / signal_close.shift(fast) - 1.0
+        r_med = signal_close / signal_close.shift(med) - 1.0
+        r_slow = signal_close / signal_close.shift(slow) - 1.0
+        vol_safe = vol.replace(0.0, np.nan)
+
+        t_sign = ((r_fast > 0).astype(float) + (r_med > 0).astype(float) + (r_slow > 0).astype(float)) / 3.0
+        raw_sharpe = (
+            (r_fast / (vol_safe * np.sqrt(fast / 252.0)))
+            + (r_med / (vol_safe * np.sqrt(med / 252.0)))
+            + (r_slow / (vol_safe * np.sqrt(slow / 252.0)))
+        ) / 3.0
+        trend_strength = (t_sign * np.tanh(raw_sharpe.clip(lower=0.0))).where(eligible, 0.0)
+
+        if "HYG" in signal_close.columns and "IEF" in signal_close.columns:
+            credit = signal_close["HYG"] / signal_close["IEF"].replace(0.0, np.nan)
+            credit_z = credit / credit.rolling(int(p["credit_window"]), min_periods=30).mean() - 1.0
+            credit_scalar = (1.0 + credit_z.clip(upper=0.0) * 5.0).clip(float(p["credit_floor"]), 1.0).fillna(1.0)
+        else:
+            credit_scalar = pd.Series(1.0, index=close.index)
+
+        spy = signal_close["SPY"] if "SPY" in signal_close.columns else signal_close.iloc[:, 0]
+        spy_r = spy.pct_change(fill_method=None)
+        spy_v10 = spy_r.rolling(10, min_periods=5).std() * np.sqrt(252.0)
+        spy_v63 = spy_r.rolling(63, min_periods=20).std() * np.sqrt(252.0)
+        vol_shock = (spy_v10 > float(p["vol_shock_mult"]) * spy_v63.replace(0.0, np.nan)) & (spy_v10 > 0.25)
+
+        top_n = int(p["top_n"])
+        max_w = float(p["max_weight"])
+        crypto_cap = float(p["crypto_max_weight"])
+        vol_target = float(p["vol_target"])
+        min_trend = float(p["min_trend"])
+        crypto_mask = np.array(["-USD" in str(c) for c in close.columns])
+        warmup = max(slow, int(p["credit_window"]), 63) + 2
+
+        sparse = pd.DataFrame(np.nan, index=close.index, columns=close.columns)
+        inv_vol_clean = inv_vol.fillna(0.0)
+        last_rebal = -999
+        for i in range(len(close)):
+            if i == 0:
+                sparse.iloc[i] = 0.0
+                continue
+            if i < warmup:
+                continue
+            shock_now = bool(vol_shock.iloc[i]) if pd.notna(vol_shock.iloc[i]) else False
+            if (i - last_rebal) < rebalance_interval and not (shock_now and (i - last_rebal) >= 5):
+                continue
+            last_rebal = i
+
+            ts_row = trend_strength.iloc[i]
+            pos = ts_row[ts_row > min_trend].sort_values(ascending=False)
+            if top_n < len(close.columns):
+                pos = pos.iloc[:top_n]
+            row_w = np.zeros(len(close.columns), dtype=float)
+            if len(pos) > 0:
+                iv = inv_vol_clean.iloc[i][pos.index]
+                raw = pos * iv
+                if raw.sum() > 0:
+                    w_sub = raw / raw.sum()
+                    for col, val in w_sub.items():
+                        row_w[close.columns.get_loc(col)] = float(val)
+
+            if row_w.sum() > 0 and i >= 63:
+                sub_rets = returns.iloc[i - 63 : i].fillna(0.0).to_numpy()
+                port_hist = sub_rets @ row_w
+                p_vol_63 = float(np.std(port_hist, ddof=1) * np.sqrt(252.0))
+                p_vol_10 = float(np.std(port_hist[-10:], ddof=1) * np.sqrt(252.0))
+                p_vol = max(p_vol_63, p_vol_10 if shock_now else 0.0)
+                if p_vol > 1e-4:
+                    lev = min(1.0, vol_target / p_vol)
+                    row_w = row_w * lev * float(credit_scalar.iloc[i])
+
+            caps = np.where(crypto_mask, crypto_cap, max_w)
+            row_w = np.clip(row_w, 0.0, caps) * tradable.iloc[i].to_numpy(dtype=float)
+            gross = float(np.sum(row_w))
+            if gross > 1.0:
+                row_w = row_w / gross
+            sparse.iloc[i] = row_w
+        return sparse.clip(lower=0.0, upper=1.0)
 
     else:
         raise ValueError(f"unknown structural template {STRUCTURE}")
