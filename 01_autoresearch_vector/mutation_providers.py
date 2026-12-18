@@ -56,10 +56,11 @@ def _prompt(trial_index: int, prior_rows: list[dict]) -> str:
         }
         for name, spec in mutation_engine.STRUCTURAL_ARCHETYPES.items()
     }
+    structures = ", ".join(list(mutation_engine.STRUCTURAL_ARCHETYPES.keys()))
     return (
         "Propose exactly one low-degree-of-freedom quantitative strategy mutation. "
         "Return only JSON with keys structure, params, hypothesis. "
-        "Choose structure from trend_canary, monthly_parity, or defensive_parity and keep params inside the supplied ranges. "
+        f"Choose structure from {structures} and keep params inside the supplied ranges. "
         "Avoid high-frequency, AVWAP, intraday, or highly parameterized overlays. "
         f"Trial index: {trial_index}. Structural templates: {json.dumps(specs, sort_keys=True)}. "
         f"Recent structural outcomes: {json.dumps(recent_summary, sort_keys=True)}"

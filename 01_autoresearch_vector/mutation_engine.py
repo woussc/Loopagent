@@ -358,7 +358,7 @@ STRUCTURAL_ARCHETYPES = {
         "stability": ("vol_window", "rebalance_interval", "vol_target", "max_weight"),
     },
     "vuca_tsmom_parity": {
-        "label": "VUCA multi-asset TSMOM with HYG/IEF credit dampener and fast-vol circuit breaker",
+        "label": "VUCA Edge Generator v2: multi-asset TSMOM, credit dampener, safe-haven rotation, correlation-spike dampener",
         "params": {
             "mom_fast": 63,
             "mom_med": 126,
@@ -373,6 +373,9 @@ STRUCTURAL_ARCHETYPES = {
             "vol_target": 0.10,
             "max_weight": 0.20,
             "crypto_max_weight": 0.08,
+            "defensive_cap": 0.50,
+            "corr_excess_threshold": 0.15,
+            "corr_floor": 0.65,
         },
         "int_ranges": {
             "mom_fast": (42, 84),
@@ -389,9 +392,20 @@ STRUCTURAL_ARCHETYPES = {
             "min_trend": (0.02, 0.12),
             "vol_target": (0.07, 0.14),
             "max_weight": (0.15, 0.28),
-            "crypto_max_weight": (0.05, 0.12),
+            "crypto_max_weight": (0.03, 0.08),
+            "defensive_cap": (0.25, 0.65),
+            "corr_excess_threshold": (0.08, 0.25),
+            "corr_floor": (0.50, 0.85),
         },
-        "stability": ("mom_fast", "mom_slow", "vol_window", "vol_target", "rebalance_interval"),
+        "stability": (
+            "mom_fast",
+            "mom_slow",
+            "vol_window",
+            "vol_target",
+            "rebalance_interval",
+            "defensive_cap",
+            "corr_floor",
+        ),
     },
 }
 
@@ -610,10 +624,19 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
 
         top_n = int(p["top_n"])
         max_w = float(p["max_weight"])
-        crypto_cap = float(p["crypto_max_weight"])
+        crypto_cap = min(float(p["crypto_max_weight"]), 0.08)
         vol_target = float(p["vol_target"])
         min_trend = float(p["min_trend"])
+        defensive_cap = float(p.get("defensive_cap", 0.50))
+        corr_excess_threshold = float(p.get("corr_excess_threshold", 0.15))
+        corr_floor = float(p.get("corr_floor", 0.65))
         crypto_mask = np.array(["-USD" in str(c) for c in close.columns])
+        # Edge Generator Iteration 2: GLD/IEF/TLT form a separate safe-haven
+        # sleeve. They no longer compete for risk budget; they only receive
+        # unused budget under the rotation trigger below.
+        defensive_names = [x for x in ("GLD", "IEF", "TLT") if x in close.columns]
+        defensive_mask = np.array([str(c) in defensive_names for c in close.columns])
+        etf_mask = ~crypto_mask
         warmup = max(slow, int(p["credit_window"]), 63) + 2
 
         sparse = pd.DataFrame(np.nan, index=close.index, columns=close.columns)
@@ -631,7 +654,9 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
             last_rebal = i
 
             ts_row = trend_strength.iloc[i]
-            pos = ts_row[ts_row > min_trend].sort_values(ascending=False)
+            risk_ts = ts_row[~defensive_mask]
+            n_risk_pass = int((risk_ts > min_trend).sum())
+            pos = risk_ts[risk_ts > min_trend].sort_values(ascending=False)
             if top_n < len(close.columns):
                 pos = pos.iloc[:top_n]
             row_w = np.zeros(len(close.columns), dtype=float)
@@ -643,6 +668,7 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
                     for col, val in w_sub.items():
                         row_w[close.columns.get_loc(col)] = float(val)
 
+            credit_now = float(credit_scalar.iloc[i])
             if row_w.sum() > 0 and i >= 63:
                 sub_rets = returns.iloc[i - 63 : i].fillna(0.0).to_numpy()
                 port_hist = sub_rets @ row_w
@@ -651,9 +677,55 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
                 p_vol = max(p_vol_63, p_vol_10 if shock_now else 0.0)
                 if p_vol > 1e-4:
                     lev = min(1.0, vol_target / p_vol)
-                    row_w = row_w * lev * float(credit_scalar.iloc[i])
+                    row_w = row_w * lev * credit_now
 
-            caps = np.where(crypto_mask, crypto_cap, max_w)
+            # (a) Defensive safe-haven rotation: when breadth collapses
+            # (<3 risk assets pass) or credit stress bites, rotate unused
+            # risk budget (capped at defensive_cap) into GLD/IEF/TLT only
+            # where each safe haven's own trend is positive. If safe havens
+            # also trend down, the remainder stays in cash.
+            if defensive_names and (n_risk_pass < 3 or credit_now < 0.85):
+                unused = min(defensive_cap, max(0.0, 1.0 - float(row_w.sum())))
+                if unused > 0.0:
+                    d_ts = ts_row[defensive_names]
+                    d_ts = d_ts[(d_ts > 0.0) & (tradable.iloc[i][d_ts.index] > 0.0)]
+                    if len(d_ts) > 0:
+                        raw_d = d_ts * inv_vol_clean.iloc[i][d_ts.index]
+                        if raw_d.sum() > 0:
+                            alloc = unused * raw_d / raw_d.sum()
+                            for col, val in alloc.items():
+                                row_w[close.columns.get_loc(col)] += float(val)
+
+            # (b) Causal correlation-spike dampener: 21-day average pairwise
+            # correlation of the active ETF universe vs its 126-day baseline
+            # (both windows end at i; no future rows). Excess correlation
+            # above the threshold scales gross exposure down smoothly,
+            # floored at corr_floor.
+            if i >= 126 and row_w.sum() > 0:
+                tradable_window = tradable.iloc[i - 125 : i + 1].to_numpy(dtype=float)
+                active_etf = etf_mask & (tradable_window.min(axis=0) > 0.0)
+                if int(active_etf.sum()) >= 3:
+                    rets = returns.iloc[i - 125 : i + 1].to_numpy(dtype=float)[:, active_etf]
+                    rets = np.where(np.isfinite(rets), rets, 0.0)
+
+                    def _avg_pairwise_corr(mat: np.ndarray) -> float:
+                        if mat.shape[0] < 3 or mat.shape[1] < 2:
+                            return float("nan")
+                        corr = np.corrcoef(mat, rowvar=False)
+                        iu = np.triu_indices(corr.shape[0], k=1)
+                        vals = corr[iu]
+                        vals = vals[np.isfinite(vals)]
+                        return float(vals.mean()) if len(vals) else float("nan")
+
+                    corr_fast = _avg_pairwise_corr(rets[-21:])
+                    corr_base = _avg_pairwise_corr(rets)
+                    if np.isfinite(corr_fast) and np.isfinite(corr_base):
+                        excess = corr_fast - corr_base
+                        if excess > corr_excess_threshold:
+                            scalar = max(corr_floor, 1.0 - (excess - corr_excess_threshold))
+                            row_w = row_w * min(1.0, scalar)
+
+            caps = np.where(crypto_mask, crypto_cap, np.where(defensive_mask, defensive_cap, max_w))
             row_w = np.clip(row_w, 0.0, caps) * tradable.iloc[i].to_numpy(dtype=float)
             gross = float(np.sum(row_w))
             if gross > 1.0:
