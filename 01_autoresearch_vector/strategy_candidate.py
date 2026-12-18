@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 
 # EVOLVE-BLOCK-START
-HYPOTHESIS = 'Broadening the monthly inverse-volatility parity basket to top_n=10 with a lower max_weight=0.15 reduces idiosyncratic concentration risk, while shortening vol_window to 63 trading days allows volatility targeting to adapt faster to regime shifts without increasing rebalance turnover.'
-PARAMS = {'max_weight': 0.15, 'rebalance_interval': 21, 'top_n': 10, 'vol_target': 0.11, 'vol_window': 63}
+HYPOTHESIS = 'Using a faster 63-day volatility window with slightly tighter concentration (top_n=7, max_weight=0.18) and a 25-day rebalance cadence in monthly_parity should improve responsiveness to regime shifts while keeping turnover and estimation noise low.'
+PARAMS = {'max_weight': 0.18, 'rebalance_interval': 25, 'top_n': 7, 'vol_target': 0.11, 'vol_window': 63}
 STABILITY_PARAMS = ('vol_window', 'rebalance_interval', 'vol_target', 'max_weight')
 STRUCTURE = 'monthly_parity'
 

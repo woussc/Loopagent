@@ -2,13 +2,13 @@
 
 ## Current best metrics
 
-- Best experiment: `v3-trial-054` — Replacing the binary canary filter with a 7-asset monthly inverse-volatility parity portfolio using a 63-day volatility window and an 11% volatility target should reduce whipsaw turnover and improve risk-adjusted returns through broader diversification.
-- IS Sharpe: 0.523
-- Validation Sharpe: 1.495
-- Validation MaxDD: -7.40%
-- Validation annual one-way turnover: 0.83x
-- Trials completed in vector loop: 62
-- Last commit hash: `6a14ea6`
+- Best experiment: `v3-trial-063` — Using a faster 63-day volatility window with slightly tighter concentration (top_n=7, max_weight=0.18) and a 25-day rebalance cadence in monthly_parity should improve responsiveness to regime shifts while keeping turnover and estimation noise low.
+- IS Sharpe: 0.427
+- Validation Sharpe: 1.716
+- Validation MaxDD: -6.32%
+- Validation annual one-way turnover: 1.08x
+- Trials completed in vector loop: 63
+- Last commit hash: `abd88af`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -29,8 +29,8 @@
 1. explore structural template: vol-targeted defensive parity
 2. explore structural template: VUCA Edge Generator v2: multi-asset TSMOM, credit dampener, safe-haven rotation, correlation-spike dampener
 3. explore structural template: cross-asset trend with IEF/cash canary filter
-4. explore structural template: cross-asset trend with IEF/cash canary filter
-5. explore structural template: VUCA Edge Generator v2: multi-asset TSMOM, credit dampener, safe-haven rotation, correlation-spike dampener
+4. explore structural template: VUCA Edge Generator v2: multi-asset TSMOM, credit dampener, safe-haven rotation, correlation-spike dampener
+5. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
 
 ## Self-review checkpoint
 
