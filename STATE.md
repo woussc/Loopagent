@@ -35,3 +35,24 @@ No candidate survived; locked holdout not consumed.
 ## Locked holdout control
 
 `2024-12-01` through `2026-12-01` is forbidden during iteration. No trial may train, select, or validate on it; each research round may consume it once only after selection is frozen.
+
+## Latest auditor diagnosis
+
+- Last run: `2026-12-18T01:36:47Z`
+- Track A leakage red-team: `PASS`
+- Track B overfit gate: `FAIL`; DSR `0.074`, PBO `0.000`, retention `129.5%`, N_trials `51`
+- Track C allocator loop: globally approved `none`; clean allocator diagnostics `hierarchical_risk_parity, nested_clusters_cvar`; flagged `inverse_volatility, distributionally_robust_cvar`
+- Data provenance: `qlib_backtest_reports`
+
+### Root-cause feedback for future loops
+- Overfit gate rejection: DSR 0.0741 < 0.950 (n_trials=51)
+- `inverse_volatility`: crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19
+- `hierarchical_risk_parity`: passed allocator stress/tail diagnostics
+- `distributionally_robust_cvar`: crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78
+- `nested_clusters_cvar`: passed allocator stress/tail diagnostics
+
+## Operational instructions for future loops
+
+- Do not increase signal complexity when any overfit gate fails; first reduce effective trial count and freeze validation splits.
+- Treat future-mutation leakage tests as a hard stop: no optimization or allocator experiment counts as evidence while they fail.
+- Reuse this auditor's exact CPCV purging/embargo settings before changing Session 1 or Session 2 hypotheses.
