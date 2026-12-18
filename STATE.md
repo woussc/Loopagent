@@ -7,8 +7,8 @@
 - Validation Sharpe: 1.525
 - Validation MaxDD: -6.27%
 - Validation annual one-way turnover: 0.93x
-- Trials completed in vector loop: 54
-- Last commit hash: `ab87778`
+- Trials completed in vector loop: 55
+- Last commit hash: `1ad0939`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -20,7 +20,7 @@
     "me (10x)
 - validation Sharpe 0.450 did not improve incumbent 0.495 (1x)
 - validation Sharpe 1.440 did not improve incumbent 1.640 (1x)
-- validation Sharpe 1.508 did not improve incumbent 1.616 (1x)
+- validation Sharpe 1.479 did not improve incumbent 1.525 (1x)
 - Validation sample is short; parameter-neighbor instability and turnover are the main rejection causes.
 - Carry is only a total-return/volatility proxy because no financing, yield, or term-structure feed is in scope.
 
@@ -34,7 +34,10 @@
 
 ## Self-review checkpoint
 
-No checkpoint reached yet.
+Checkpoint after 55 trials: 14 kept; dominant failures: harness empty-reason bug false rejection (corrected at trial 16) (15x); mutation provider exception: RuntimeError: mutation provider HTTP 404: {
+  "error": {
+    "code": 404,
+    "me (10x); validation Sharpe 0.450 did not improve incumbent 0.495 (1x); validation Sharpe 1.440 did not improve incumbent 1.640 (1x); validation Sharpe 1.479 did not improve incumbent 1.525 (1x).
 
 ## Locked holdout control
 
