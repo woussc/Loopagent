@@ -7,8 +7,8 @@
 - Validation Sharpe: 1.716
 - Validation MaxDD: -6.32%
 - Validation annual one-way turnover: 1.08x
-- Trials completed in vector loop: 68
-- Last commit hash: `7e7c68d`
+- Trials completed in vector loop: 69
+- Last commit hash: `2ca35d8`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -27,10 +27,10 @@
 ## Next 5 untested hypotheses
 
 1. explore structural template: vol-targeted defensive parity
-2. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
+2. explore structural template: vol-targeted defensive parity
 3. explore structural template: vol-targeted defensive parity
-4. explore structural template: vol-targeted defensive parity
-5. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
+4. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
+5. explore structural template: cross-asset trend with IEF/cash canary filter
 
 ## Self-review checkpoint
 
