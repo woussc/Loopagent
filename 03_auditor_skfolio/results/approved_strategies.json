@@ -2,111 +2,111 @@
   "allocator_audits": {
     "distributionally_robust_cvar": {
       "allocator": "distributionally_robust_cvar",
-      "annualized_return": 0.08304802583950448,
-      "annualized_volatility": 0.07830928490054448,
-      "average_leverage": 0.8398520381525373,
-      "cost_drag_annualized": 0.0003822694067521176,
+      "annualized_return": 0.0830480528462057,
+      "annualized_volatility": 0.07830925341370307,
+      "average_leverage": 0.8398521314295829,
+      "cost_drag_annualized": 0.0003822693507779535,
       "cpcv_path_sharpes": [
-        0.9836059454650122,
-        0.9836059453807398,
-        0.9836059453724804,
-        0.9836059454233842
+        0.9836058816687475,
+        0.983605881583658,
+        0.9836058815747838,
+        0.9836058816262829
       ],
-      "crisis_2020_sharpe": 0.6601176982107624,
-      "crisis_2022_sharpe": -1.7805914091715167,
-      "cvar_95": -0.012012971059559343,
+      "crisis_2020_sharpe": 0.6601225737479807,
+      "crisis_2022_sharpe": -1.7805920236142303,
+      "cvar_95": -0.0120129604233845,
       "diagnostics": [
         "crisis regime weakness: 2020 Sharpe 0.66, 2022 Sharpe -1.78"
       ],
-      "max_drawdown": -0.13735208187641457,
-      "net_sharpe_after_cost": 1.0605131427898795,
+      "max_drawdown": -0.13735189020281824,
+      "net_sharpe_after_cost": 1.060513914076895,
       "passed": true,
-      "sharpe": 1.0605131427898795,
-      "synthetic_factor_shock_cvar_95": -0.005727233497569792,
-      "synthetic_stress_cvar_95": -0.005441499978698407,
-      "turnover_annualized": 0.764538813504235
+      "sharpe": 1.060513914076895,
+      "synthetic_factor_shock_cvar_95": -0.005727219511627197,
+      "synthetic_stress_cvar_95": -0.0054414865793968575,
+      "turnover_annualized": 0.7645387015559071
     },
     "hierarchical_risk_parity": {
       "allocator": "hierarchical_risk_parity",
-      "annualized_return": 0.026974804282837,
-      "annualized_volatility": 0.016407008293074583,
-      "average_leverage": 0.7899124318626554,
-      "cost_drag_annualized": 0.00028324607378964976,
+      "annualized_return": 0.026974833098452916,
+      "annualized_volatility": 0.016407239270038298,
+      "average_leverage": 0.789912432041546,
+      "cost_drag_annualized": 0.00028324842760046095,
       "cpcv_path_sharpes": [
-        1.8172585388948062,
-        1.8658002144254955,
-        1.910252827777988,
-        2.016010149543349
+        1.8172158127629146,
+        1.8657637246665313,
+        1.9102163158069156,
+        2.0159658247890815
       ],
-      "crisis_2020_sharpe": 4.57985179513959,
+      "crisis_2020_sharpe": 4.579769210955822,
       "crisis_2022_sharpe": 0.0,
-      "cvar_95": -0.0023566635713166335,
+      "cvar_95": -0.002356691983681259,
       "diagnostics": [],
-      "max_drawdown": -0.01626046653345803,
-      "net_sharpe_after_cost": 1.6441025567240737,
+      "max_drawdown": -0.01626125211589191,
+      "net_sharpe_after_cost": 1.6440811677387062,
       "passed": true,
-      "sharpe": 1.6441025567240737,
-      "synthetic_factor_shock_cvar_95": -0.002402151710119383,
-      "synthetic_stress_cvar_95": -0.002408446539629402,
-      "turnover_annualized": 0.5664921475792996
+      "sharpe": 1.6440811677387062,
+      "synthetic_factor_shock_cvar_95": -0.0024021928918002192,
+      "synthetic_stress_cvar_95": -0.002408487665994203,
+      "turnover_annualized": 0.5664968552009219
     },
     "inverse_volatility": {
       "allocator": "inverse_volatility",
-      "annualized_return": 0.0416877707153051,
-      "annualized_volatility": 0.03252161904045802,
-      "average_leverage": 0.850584726836884,
-      "cost_drag_annualized": 0.00045028834382553664,
+      "annualized_return": 0.04168781646923094,
+      "annualized_volatility": 0.032521810444585394,
+      "average_leverage": 0.8505845725080223,
+      "cost_drag_annualized": 0.0004502921561281375,
       "cpcv_path_sharpes": [
-        1.3034236533599084,
-        1.361773344590963,
-        1.2519199664150449,
-        1.3095521317083405
+        1.3034102557288576,
+        1.3617618735480965,
+        1.2519107795461828,
+        1.3095365359701099
       ],
-      "crisis_2020_sharpe": 1.9536754074655307,
-      "crisis_2022_sharpe": -2.194800087267535,
-      "cvar_95": -0.004739074265406044,
+      "crisis_2020_sharpe": 1.953664694981041,
+      "crisis_2022_sharpe": -2.1948985607686886,
+      "cvar_95": -0.004739103459208074,
       "diagnostics": [
         "crisis regime weakness: 2020 Sharpe 1.95, 2022 Sharpe -2.19"
       ],
-      "max_drawdown": -0.06833012677396111,
-      "net_sharpe_after_cost": 1.2818479505415787,
+      "max_drawdown": -0.06833141587847347,
+      "net_sharpe_after_cost": 1.2818418132122043,
       "passed": true,
-      "sharpe": 1.2818479505415787,
-      "synthetic_factor_shock_cvar_95": -0.004813497738137089,
-      "synthetic_stress_cvar_95": -0.004680750673695685,
-      "turnover_annualized": 0.9005766876510732
+      "sharpe": 1.2818418132122043,
+      "synthetic_factor_shock_cvar_95": -0.004813533317436416,
+      "synthetic_stress_cvar_95": -0.004680785220900999,
+      "turnover_annualized": 0.9005843122562749
     },
     "nested_clusters_cvar": {
       "allocator": "nested_clusters_cvar",
-      "annualized_return": 0.02521305736589089,
-      "annualized_volatility": 0.013031168020828075,
-      "average_leverage": 0.7949598576313732,
-      "cost_drag_annualized": 0.0003260247654947336,
+      "annualized_return": 0.02521278476681237,
+      "annualized_volatility": 0.013031268737463533,
+      "average_leverage": 0.7949596042144899,
+      "cost_drag_annualized": 0.0003260062727576456,
       "cpcv_path_sharpes": [
-        2.340953805267439,
-        2.371859605867607,
-        2.4280342583464654,
-        2.341339980695023
+        2.3409225082922003,
+        2.371824057465213,
+        2.4279988018044967,
+        2.3413060884286545
       ],
-      "crisis_2020_sharpe": 2.8628250720979502,
+      "crisis_2020_sharpe": 2.8629924382950516,
       "crisis_2022_sharpe": 0.0,
-      "cvar_95": -0.0018579397725931464,
+      "cvar_95": -0.0018579425401396993,
       "diagnostics": [],
-      "max_drawdown": -0.013222206803351955,
-      "net_sharpe_after_cost": 1.9348271256722476,
+      "max_drawdown": -0.013223443975150184,
+      "net_sharpe_after_cost": 1.9347912528523226,
       "passed": true,
-      "sharpe": 1.9348271256722476,
-      "synthetic_factor_shock_cvar_95": -0.0017917177441945486,
-      "synthetic_stress_cvar_95": -0.0018021522345270994,
-      "turnover_annualized": 0.6520495309894672
+      "sharpe": 1.9347912528523226,
+      "synthetic_factor_shock_cvar_95": -0.0017917402887696028,
+      "synthetic_stress_cvar_95": -0.0018021740350939188,
+      "turnover_annualized": 0.6520125455152913
     }
   },
   "approved_count": 0,
   "approved_strategies": [],
-  "generated_at": "2026-12-18T12:12:36Z",
+  "generated_at": "2026-12-18T12:59:03Z",
   "leakage_gate": {
     "command": "/opt/hostedtoolcache/Python/3.13.18/x64/bin/python -m pytest /home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/tests -q",
-    "output_tail": ".......................................                                  [100%]\n39 passed in 2.99s\n",
+    "output_tail": ".......................................                                  [100%]\n39 passed in 3.38s\n",
     "passed": true,
     "returncode": 0
   },
@@ -147,21 +147,8 @@
       "/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/data/upstream/session-1-autoresearch-vector/strategy_candidate.py",
       "/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/data/upstream/session-1-autoresearch-vector/EXPERIMENTS.jsonl"
     ],
-    "n_trials_exact": 66,
-    "overfit_track": {
-      "combined_dsr": 0.11387321993589944,
-      "holdout_report": "/home/runner/work/Loopagent/Loopagent/02_qlib_rd_loop/results/holdout_qlib_backtest_report.csv",
-      "holdout_rows": 501,
-      "holdout_sharpe": 0.6210519375191417,
-      "market_data_provenance": "qlib_backtest_reports",
-      "mode": "upstream_qlib_audit",
-      "pbo_method": "single_curve_retention_proxy",
-      "retention_ratio": 1.294932367966951,
-      "signal_source": "qlib",
-      "val_sharpe": 0.47960183317851235,
-      "validation_report": "/home/runner/work/Loopagent/Loopagent/02_qlib_rd_loop/results/validation_qlib_backtest_report.csv",
-      "validation_rows": 730
-    },
+    "n_trials_exact": 71,
+    "overfit_track": {},
     "price_provenance": "public-etf-yfinance",
     "selected_experiments_path": "/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/data/upstream/main/EXPERIMENTS.jsonl",
     "selected_session1_signal": "/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/data/upstream/session-1-autoresearch-vector/signals_v2.parquet",
@@ -188,126 +175,28 @@
         "status": "loaded"
       }
     ],
-    "signal_source": "qlib",
+    "signal_source": "vector_live",
     "upstream_audit_enabled": true
   },
   "overfit_gate": {
-    "dsr": 0.06115973780110937,
-    "is_sharpe": 0.47960183317851235,
-    "n_trials": 66,
-    "oos_sharpe": 0.6210519375191417,
+    "dsr": 0.0,
+    "is_sharpe": 0.0,
+    "n_trials": 71,
+    "oos_sharpe": 0.0,
     "passed": false,
-    "pbo": 0.0,
-    "random_null_percentile": 0.456,
-    "random_null_sharpe_mean": 0.6563615137193426,
-    "random_null_sharpe_p95": 1.1294404523503105,
+    "pbo": 1.0,
+    "random_null_percentile": 0.0,
+    "random_null_sharpe_mean": 0.0,
+    "random_null_sharpe_p95": 0.0,
     "reasons": [
-      "DSR 0.0612 < 0.950 (n_trials=66)"
+      "track B internal error: udit.py\", line 161, in _load_vector_panel\n    panel, _ = data_loader.load_panel(force_refresh=False) if not offline else data_loader.load_panel(force_refresh=False)\n               ^^^^^^^^^^^^^^^^^^^^^^\nAttributeError: module 'data_loader' has no attribute 'load_panel'. Did you mean: 'align_panel'?\n"
     ],
-    "retention_ratio": 1.294932367966951,
-    "valid": true
+    "retention_ratio": 0.0,
+    "valid": false
   },
-  "remediation_directives": [
-    {
-      "action": "reduce_turnover",
-      "directive_id": "remediation_reduce_turnover",
-      "evidence": {
-        "dsr": 0.06116,
-        "leakage_passed": true,
-        "locked_holdout_sharpe": 0.621052,
-        "n_trials": 66,
-        "pbo": 0.0,
-        "retention_ratio": 1.294932,
-        "selection_sharpe": 0.479602
-      },
-      "parameter_patch": {
-        "max_weight_change_per_day": 0.1,
-        "min_holding_days": 5,
-        "smooth_span": 10,
-        "turnover_penalty_bps": 10
-      },
-      "priority": 1,
-      "rationale": "The selection-window edge does not survive cost-adjusted locked-holdout deployment; reduce trading intensity before adding alpha complexity.",
-      "schema_version": 1,
-      "success_criteria": {
-        "annual_turnover_max": 12.0,
-        "cost_adjusted_locked_holdout_sharpe_min": 0.0,
-        "locked_holdout_retention_min": 0.5
-      },
-      "target_sessions": [
-        "session-1-autoresearch-vector",
-        "session-2-qlib-rd-loop"
-      ]
-    },
-    {
-      "action": "add_regime_filter",
-      "directive_id": "remediation_add_regime_filter",
-      "evidence": {
-        "dsr": 0.06116,
-        "leakage_passed": true,
-        "locked_holdout_sharpe": 0.621052,
-        "n_trials": 66,
-        "pbo": 0.0,
-        "retention_ratio": 1.294932,
-        "selection_sharpe": 0.479602
-      },
-      "parameter_patch": {
-        "regime_strength": 0.85,
-        "regime_vol_cap": 0.3,
-        "regime_window": 100,
-        "risk_off_max_gross": 0.5
-      },
-      "priority": 2,
-      "rationale": "The failure is concentrated in walk-forward deployment, so exposure must contract in high-volatility or downtrend regimes instead of relying on static beta.",
-      "schema_version": 1,
-      "success_criteria": {
-        "crisis_2022_sharpe_min": -1.0,
-        "locked_holdout_retention_min": 0.5,
-        "max_drawdown_max": 0.15
-      },
-      "target_sessions": [
-        "session-1-autoresearch-vector",
-        "session-2-qlib-rd-loop"
-      ]
-    },
-    {
-      "action": "cut_feature_count",
-      "directive_id": "remediation_cut_feature_count",
-      "evidence": {
-        "dsr": 0.06116,
-        "leakage_passed": true,
-        "locked_holdout_sharpe": 0.621052,
-        "n_trials": 66,
-        "pbo": 0.0,
-        "retention_ratio": 1.294932,
-        "selection_sharpe": 0.479602
-      },
-      "parameter_patch": {
-        "active_feature_count_max": 3,
-        "freeze_feature_set": [
-          "momentum",
-          "trend",
-          "avwap"
-        ],
-        "pre_register_parameter_grid": true,
-        "w_carry": 0.0,
-        "w_reversal": 0.0
-      },
-      "priority": 3,
-      "rationale": "Exact cumulative trial count is high relative to the evidence; shrinking and pre-registering the feature/search space reduces multiple-testing noise before the next holdout run.",
-      "schema_version": 1,
-      "success_criteria": {
-        "dsr_min": 0.95,
-        "locked_holdout_retention_min": 0.5,
-        "n_trials_increment_max": 5,
-        "pbo_max": 0.3
-      },
-      "target_sessions": [
-        "session-1-autoresearch-vector",
-        "session-2-qlib-rd-loop"
-      ]
-    }
-  ],
-  "started_at": "2026-12-18T12:12:09Z",
-  "track_errors": {}
+  "remediation_directives": [],
+  "started_at": "2026-12-18T12:58:32Z",
+  "track_errors": {
+    "B_overfit": "Traceback (most recent call last):\n  File \"/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/gatekeeper_cli.py\", line 625, in main\n    result = future.result()\n  File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/concurrent/futures/_base.py\", line 453, in result\n    return self.__get_result()\n           ~~~~~~~~~~~~~~~~~^^\n  File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/concurrent/futures/_base.py\", line 402, in __get_result\n    raise self._exception\n  File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/concurrent/futures/thread.py\", line 59, in run\n    result = self.fn(*self.args, **self.kwargs)\n  File \"/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/gatekeeper_cli.py\", line 172, in run_track_b_overfit\n    return evaluate_live_vector_candidate(\n        root=audit_root,\n    ...<2 lines>...\n        offline=not (upstream.get(\"allow_network\", True) if upstream else True),\n    )\n  File \"/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/vector_audit.py\", line 180, in evaluate_live_vector_candidate\n    panel, provenance = _load_vector_panel(repo_root, offline=offline)\n                        ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/vector_audit.py\", line 161, in _load_vector_panel\n    panel, _ = data_loader.load_panel(force_refresh=False) if not offline else data_loader.load_panel(force_refresh=False)\n               ^^^^^^^^^^^^^^^^^^^^^^\nAttributeError: module 'data_loader' has no attribute 'load_panel'. Did you mean: 'align_panel'?\n"
+  }
 }
