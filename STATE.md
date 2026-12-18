@@ -7,8 +7,8 @@
 - Validation Sharpe: 1.716
 - Validation MaxDD: -6.32%
 - Validation annual one-way turnover: 1.08x
-- Trials completed in vector loop: 67
-- Last commit hash: `e35e460`
+- Trials completed in vector loop: 68
+- Last commit hash: `7e7c68d`
 - Active branch: `main`
 
 ## Active bottlenecks
@@ -20,7 +20,7 @@
     "me (10x)
 - validation Sharpe 1.462 did not improve incumbent 1.495 (2x)
 - validation Sharpe 0.450 did not improve incumbent 0.495 (1x)
-- validation Sharpe 0.716 did not improve incumbent 1.495 (1x)
+- validation Sharpe 0.506 did not improve incumbent 1.716 (1x)
 - Validation sample is short; parameter-neighbor instability and turnover are the main rejection causes.
 - Carry is only a total-return/volatility proxy because no financing, yield, or term-structure feed is in scope.
 
@@ -28,9 +28,9 @@
 
 1. explore structural template: vol-targeted defensive parity
 2. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
-3. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
+3. explore structural template: vol-targeted defensive parity
 4. explore structural template: vol-targeted defensive parity
-5. explore structural template: vol-targeted defensive parity
+5. exploit structural monthly_parity from v3-trial-063: low-DOF neighborhood mutation
 
 ## Self-review checkpoint
 
