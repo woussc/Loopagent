@@ -62,6 +62,8 @@ def _prompt(trial_index: int, prior_rows: list[dict]) -> str:
         "Return only JSON with keys structure, params, hypothesis. "
         f"Choose structure from {structures} and keep params inside the supplied ranges. "
         "Avoid high-frequency, AVWAP, intraday, or highly parameterized overlays. "
+        "Candidates must achieve in-sample Sharpe >= 0.70 across 2015-2022 (including 2020 and 2022 crises) and beat incumbent Validation Sharpe. "
+        "Prefer vuca_tsmom_parity or trend_canary over unhedged monthly_parity when IS_Sharpe < 0.70. "
         f"Trial index: {trial_index}. Structural templates: {json.dumps(specs, sort_keys=True)}. "
         f"Recent structural outcomes: {json.dumps(recent_summary, sort_keys=True)}"
     )

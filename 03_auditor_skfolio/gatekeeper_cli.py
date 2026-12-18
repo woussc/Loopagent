@@ -45,6 +45,7 @@ from data_adapter import (
 )
 from overfit_metrics import OverfitDecision, evaluate_overfit_gate, momentum_strategy_returns
 from qlib_audit import evaluate_upstream_qlib
+from vector_audit import evaluate_live_vector_candidate
 from upstream_audit import evaluate_upstream_session1
 
 RESULTS_DIR = MODULE_DIR / "results"
@@ -165,6 +166,14 @@ def run_track_b_overfit(
             root=audit_root,
             n_trials=n_trials,
             random_runs=random_runs,
+        )
+    if signal_source == "vector_live":
+        audit_root = upstream["root"] if upstream and upstream.get("root") else REPO_ROOT
+        return evaluate_live_vector_candidate(
+            root=audit_root,
+            n_trials=n_trials,
+            random_runs=random_runs,
+            offline=not (upstream.get("allow_network", True) if upstream else True),
         )
     if signal_source in ("auto", "vector") and upstream and upstream.get("signals_path") and upstream.get("experiments_path"):
         result = evaluate_upstream_session1(
@@ -533,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-pytest", action="store_true", help="skip external pytest invocation")
     parser.add_argument(
         "--signal-source",
-        choices=("auto", "vector", "qlib"),
+        choices=("auto", "vector", "qlib", "vector_live"),
         default="auto",
         help="upstream signal source for Track B overfit audit (auto, vector, or qlib)",
     )
@@ -567,8 +576,8 @@ def main(argv: list[str] | None = None) -> int:
     metadata["harness_assets"] = list(map(str, returns.columns))
     upstream: dict[str, object] | None = None
     session1_signal = latest_session1_signal(discovery)
-    if args.signal_source == "qlib":
-        upstream = {"root": root}
+    if args.signal_source in ("qlib", "vector_live"):
+        upstream = {"root": root, "allow_network": not args.offline}
     elif session1_signal and selected_experiments_path and n_trials > 0:
         upstream = {
             "root": root,
@@ -581,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
         upstream = {"root": root}
     metadata["signal_source"] = args.signal_source
     metadata["upstream_audit_enabled"] = upstream is not None and (
-        args.signal_source == "qlib" or bool(upstream.get("signals_path"))
+        args.signal_source in ("qlib", "vector_live") or bool(upstream.get("signals_path"))
     )
     metadata["selected_session1_signal"] = str(session1_signal) if session1_signal else None
 

@@ -334,6 +334,9 @@ def experiment_row(
     return base
 
 
+MIN_IS_SHARPE = 0.70
+
+
 def rejection_reasons(trial: dict, best_val: float) -> list[str]:
     reasons = list(trial["audit"].get("failure_reasons", []))
     if not trial.get("evaluation"):
@@ -341,7 +344,10 @@ def rejection_reasons(trial: dict, best_val: float) -> list[str]:
             reasons.append(trial["eval_failure"])
         return reasons or ["evaluation unavailable before keep/discard gate"]
     ev = trial["evaluation"]
+    is_sharpe = float(ev["in_sample"]["Sharpe"])
     val = float(ev["validation"]["Sharpe"])
+    if is_sharpe < MIN_IS_SHARPE:
+        reasons.append(f"in-sample Sharpe {is_sharpe:.3f} below VUCA floor {MIN_IS_SHARPE:.2f}")
     if val <= best_val + 1e-12:
         reasons.append(f"validation Sharpe {val:.3f} did not improve incumbent {best_val:.3f}")
     if not ev["stability"]["pass"]:
