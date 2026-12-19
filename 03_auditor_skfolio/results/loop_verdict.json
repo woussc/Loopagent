@@ -8,7 +8,7 @@
     "report": "/home/runner/work/Loopagent/Loopagent/03_auditor_skfolio/REPORT.md",
     "state": "/home/runner/work/Loopagent/Loopagent/STATE.md"
   },
-  "generated_at": "2026-12-18T12:12:36Z",
+  "generated_at": "2026-12-18T13:44:07Z",
   "hard_gates_passed": false,
   "ingested_signals": [
     {
@@ -34,21 +34,23 @@
     }
   ],
   "leakage_passed": true,
-  "n_trials": 66,
+  "n_trials": 76,
   "overfit_gate": {
-    "dsr": 0.06115973780110937,
-    "is_sharpe": 0.47960183317851235,
-    "n_trials": 66,
-    "oos_sharpe": 0.6210519375191417,
+    "dsr": 0.07251239274358769,
+    "is_sharpe": 1.5055590527995295,
+    "n_trials": 76,
+    "oos_sharpe": 0.692706563782848,
     "passed": false,
-    "pbo": 0.0,
-    "random_null_percentile": 0.456,
-    "random_null_sharpe_mean": 0.6563615137193426,
-    "random_null_sharpe_p95": 1.1294404523503105,
+    "pbo": 1.0,
+    "random_null_percentile": 0.996,
+    "random_null_sharpe_mean": 0.12359894189425694,
+    "random_null_sharpe_p95": 0.4853622368759883,
     "reasons": [
-      "DSR 0.0612 < 0.950 (n_trials=66)"
+      "DSR 0.0725 < 0.950 (n_trials=76)",
+      "PBO 1.0000 > 0.300",
+      "locked-holdout retention 46.01% < 50%"
     ],
-    "retention_ratio": 1.294932367966951,
+    "retention_ratio": 0.4600992319064381,
     "valid": true
   },
   "overfit_passed": false,
@@ -57,13 +59,13 @@
       "action": "reduce_turnover",
       "directive_id": "remediation_reduce_turnover",
       "evidence": {
-        "dsr": 0.06116,
+        "dsr": 0.072512,
         "leakage_passed": true,
-        "locked_holdout_sharpe": 0.621052,
-        "n_trials": 66,
-        "pbo": 0.0,
-        "retention_ratio": 1.294932,
-        "selection_sharpe": 0.479602
+        "locked_holdout_sharpe": 0.692707,
+        "n_trials": 76,
+        "pbo": 1.0,
+        "retention_ratio": 0.460099,
+        "selection_sharpe": 1.505559
       },
       "parameter_patch": {
         "max_weight_change_per_day": 0.1,
@@ -88,13 +90,13 @@
       "action": "add_regime_filter",
       "directive_id": "remediation_add_regime_filter",
       "evidence": {
-        "dsr": 0.06116,
+        "dsr": 0.072512,
         "leakage_passed": true,
-        "locked_holdout_sharpe": 0.621052,
-        "n_trials": 66,
-        "pbo": 0.0,
-        "retention_ratio": 1.294932,
-        "selection_sharpe": 0.479602
+        "locked_holdout_sharpe": 0.692707,
+        "n_trials": 76,
+        "pbo": 1.0,
+        "retention_ratio": 0.460099,
+        "selection_sharpe": 1.505559
       },
       "parameter_patch": {
         "regime_strength": 0.85,
@@ -119,13 +121,13 @@
       "action": "cut_feature_count",
       "directive_id": "remediation_cut_feature_count",
       "evidence": {
-        "dsr": 0.06116,
+        "dsr": 0.072512,
         "leakage_passed": true,
-        "locked_holdout_sharpe": 0.621052,
-        "n_trials": 66,
-        "pbo": 0.0,
-        "retention_ratio": 1.294932,
-        "selection_sharpe": 0.479602
+        "locked_holdout_sharpe": 0.692707,
+        "n_trials": 76,
+        "pbo": 1.0,
+        "retention_ratio": 0.460099,
+        "selection_sharpe": 1.505559
       },
       "parameter_patch": {
         "active_feature_count_max": 3,
