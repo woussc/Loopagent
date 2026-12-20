@@ -14,10 +14,6 @@ on:
         description: "Run fundamentals & stress ONLY on focus_tickers"
         type: boolean
         default: false
-      send_email:
-        description: "Send briefing email via SMTP"
-        type: boolean
-        default: true
 
 permissions:
   contents: write
@@ -48,15 +44,8 @@ jobs:
       - name: Run Macro & Sector Radar pipeline
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-          SMTP_HOST: ${{ secrets.SMTP_HOST }}
-          SMTP_PORT: ${{ secrets.SMTP_PORT }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          BRIEFING_TO_EMAIL: ${{ secrets.BRIEFING_TO_EMAIL }}
           FOCUS_TICKERS: ${{ github.event.inputs.focus_tickers }}
           FOCUS_ONLY: ${{ github.event.inputs.focus_only }}
-          SEND_EMAIL: ${{ github.event.inputs.send_email }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           args=()
           if [ -n "$FOCUS_TICKERS" ]; then
@@ -64,9 +53,6 @@ jobs:
           fi
           if [ "$FOCUS_ONLY" = "true" ]; then
             args+=(--focus-only)
-          fi
-          if [ "$EVENT_NAME" = "schedule" ] || [ "$SEND_EMAIL" = "true" ]; then
-            args+=(--send-email)
           fi
           echo "Running: python -m src.run_pipeline ${args[*]}"
           python -m src.run_pipeline "${args[@]}"
