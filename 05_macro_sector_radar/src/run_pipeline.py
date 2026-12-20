@@ -113,6 +113,13 @@ def main() -> int:
             corp_df.to_csv(DATA_DIR / "latest_corporate_xbrl.csv", index=False)
         (DATA_DIR / "latest_briefing.md").write_text(briefing_md, encoding="utf-8")
 
+        # Export aligned daily macro factors for Modules 01-02 (closes STATE.md carry/credit gap)
+        macro_df = pd.DataFrame(raw_macro).sort_index().ffill()
+        if "US10Y" in macro_df.columns and "US2Y" in macro_df.columns:
+            macro_df["SPREAD_2S10S_BPS"] = (macro_df["US10Y"] - macro_df["US2Y"]) * 100.0
+        macro_df.index.name = "date"
+        macro_df.to_csv(DATA_DIR / "macro_factors.csv")
+
     print(briefing_md)
     return 0
 

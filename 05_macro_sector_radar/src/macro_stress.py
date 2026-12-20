@@ -26,18 +26,32 @@ def _headers() -> Dict[str, str]:
 
 
 def fetch_monthly_returns(ticker: str, timeout: int = 20) -> Optional[pd.Series]:
-    """Fetch 5-year monthly adjusted/close returns (%) via Yahoo Finance v8 JSON endpoint."""
+    """Fetch 5-year monthly adjusted returns (%) via yfinance (primary) with Yahoo v8 JSON fallback."""
+    # Primary: yfinance (handles crumb/cookies reliably on GitHub Actions)
+    try:
+        import yfinance as yf
+        hist = yf.Ticker(ticker.upper()).history(period="5y", interval="1mo", auto_adjust=True)
+        if hist is not None and not hist.empty and "Close" in hist.columns:
+            s = hist["Close"].dropna()
+            idx = pd.to_datetime(s.index)
+            if idx.tz is not None:
+                idx = idx.tz_convert(None)
+            s.index = idx
+            s = s.resample("ME").last().pct_change() * 100.0
+            if len(s.dropna()) >= 18:
+                return s.dropna()
+    except Exception:
+        pass
+
+    # Fallback: Yahoo v8 JSON
     url = YAHOO_CHART_URL.format(symbol=ticker.upper())
     try:
         resp = requests.get(url, headers=_headers(), timeout=timeout)
         resp.raise_for_status()
-        payload = resp.json()
-        res = payload["chart"]["result"][0]
+        res = resp.json()["chart"]["result"][0]
         timestamps = res["timestamp"]
         adj = (
-            res.get("indicators", {})
-            .get("adjclose", [{}])[0]
-            .get("adjclose")
+            res.get("indicators", {}).get("adjclose", [{}])[0].get("adjclose")
             or res.get("indicators", {}).get("quote", [{}])[0].get("close")
         )
         if not timestamps or not adj:

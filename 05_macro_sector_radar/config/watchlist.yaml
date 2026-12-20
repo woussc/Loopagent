@@ -73,7 +73,6 @@ sectors:
       - RXRX  # Recursion Pharmaceuticals
       - SDGR  # Schrodinger
       - ABCL  # AbCellera
-      - EXAI  # Exscientia / Recursion peer fallback if active
       - REGN  # Regeneron (profitable anchor)
       - VRTX  # Vertex (profitable anchor)
 

@@ -96,7 +96,12 @@ def render_markdown_briefing(
             cash = f"{r['cash_b']:.2f}" if pd.notna(r.get("cash_b")) else "N/A"
             debt = f"{r['debt_b']:.2f}" if pd.notna(r.get("debt_b")) else "N/A"
             ocf = f"{r['ocf_b']:.2f}" if pd.notna(r.get("ocf_b")) else "N/A"
-            rw = f"{r['runway_yrs']:.1f}" if pd.notna(r.get("runway_yrs")) else "Self-funded"
+            if pd.notna(r.get("runway_yrs")):
+                rw = f"{r['runway_yrs']:.1f}"
+            elif pd.notna(r.get("ocf_b")) and float(r["ocf_b"]) >= 0:
+                rw = "Self-funded"
+            else:
+                rw = "N/A"
             lines.append(f"| {r['ticker']} | {cash} | {debt} | {ocf} | {rw} |")
         lines.append("")
 

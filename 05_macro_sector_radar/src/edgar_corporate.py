@@ -60,6 +60,7 @@ def parse_corporate_tickers(
                 [
                     "CashAndCashEquivalentsAtCarryingValue",
                     "CashCashEquivalentsAndShortTermInvestments",
+                    "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
                     "Cash",
                 ],
             )
