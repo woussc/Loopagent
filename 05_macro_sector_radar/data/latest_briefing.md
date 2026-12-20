@@ -1,16 +1,16 @@
 # Loopagent Macro & Sector Radar — ROUTINE UPDATE
-**Timestamp (UTC):** 2026-12-20T08:17:49Z
+**Timestamp (UTC):** 2026-12-20T08:34:59Z
 
 ## 1. Macro Prints & Event Triggers (FACT)
 - No threshold breaches since last snapshot.
 
 | Series | Latest | Date | Delta vs Prior |
 | :--- | :--- | :--- | :--- |
-| US10Y | 4.99% | 2026-12-17 | +6.0 bps |
-| US2Y | 4.81% | 2026-12-17 | +3.0 bps |
-| HY_OAS | 3.71% | 2026-12-17 | -5.0 bps |
-| USDJPY | 161.33 | 2026-12-11 | +0.49% |
-| DXY_BROAD | 125.16 | 2026-12-11 | +0.46% |
+| US10Y | 4.99% | 2026-12-17 | +0.0 bps |
+| US2Y | 4.81% | 2026-12-17 | +0.0 bps |
+| HY_OAS | 3.71% | 2026-12-17 | +0.0 bps |
+| USDJPY | 161.33 | 2026-12-11 | +0.00% |
+| DXY_BROAD | 125.16 | 2026-12-11 | +0.00% |
 | SPREAD_2S10S | 18.0 bps | 2026-12-17 | — |
 
 ## 2. Contemporaneous Regime Stress Impact (36m OLS, No Lagging)
@@ -18,12 +18,12 @@
 ## 3. US Bank Funding & Solvency Snapshot (FY 10-K XBRL)
 | Bank | LDR | Funding / NIM | NII / Eff. | Eq-Assets / CET1 |
 | :--- | :--- | :--- | :--- | :--- |
-| JPM | 57.3% | 2.80% / 2.16% | 52.3% / 52.4% | 8.19% / 14.6% |
 | C | 52.2% | 4.69% / 2.25% | 70.2% / 64.7% | 7.99% / 11.6% |
+| JPM | 57.3% | 2.80% / 2.16% | 52.3% / 52.4% | 8.19% / 14.6% |
 | BAC | 58.1% | 2.88% / 1.76% | 53.1% / 61.7% | 8.89% / 11.4% |
 | WAL | 75.4% | 2.19% / 3.09% | 80.9% / 59.6% | 8.25% / 11.0% |
-| CFG | 76.8% | 1.96% / 2.59% | 71.0% / 64.4% | 11.63% / 10.6% |
 | USB | 73.5% | 2.39% / 2.40% | 58.3% / 59.0% | 9.42% / N/A |
+| CFG | 76.8% | 1.96% / 2.59% | 71.0% / 64.4% | 11.63% / 10.6% |
 
 ## 4. Corporate Runway & Net Debt Snapshot (SEC XBRL)
 | Ticker | Cash ($B) | Debt ($B) | OCF ($B) | Runway (Yrs) |
