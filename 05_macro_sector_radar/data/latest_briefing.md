@@ -1,5 +1,5 @@
 # Loopagent Macro & Sector Radar — ROUTINE UPDATE
-**Timestamp (UTC):** 2026-12-20T08:34:59Z
+**Timestamp (UTC):** 2026-12-20T09:16:39Z
 
 ## 1. Macro Prints & Event Triggers (FACT)
 - No threshold breaches since last snapshot.
@@ -18,12 +18,12 @@
 ## 3. US Bank Funding & Solvency Snapshot (FY 10-K XBRL)
 | Bank | LDR | Funding / NIM | NII / Eff. | Eq-Assets / CET1 |
 | :--- | :--- | :--- | :--- | :--- |
-| C | 52.2% | 4.69% / 2.25% | 70.2% / 64.7% | 7.99% / 11.6% |
+| USB | 73.5% | 2.39% / 2.40% | 58.3% / 59.0% | 9.42% / N/A |
 | JPM | 57.3% | 2.80% / 2.16% | 52.3% / 52.4% | 8.19% / 14.6% |
+| C | 52.2% | 4.69% / 2.25% | 70.2% / 64.7% | 7.99% / 11.6% |
+| CFG | 76.8% | 1.96% / 2.59% | 71.0% / 64.4% | 11.63% / 10.6% |
 | BAC | 58.1% | 2.88% / 1.76% | 53.1% / 61.7% | 8.89% / 11.4% |
 | WAL | 75.4% | 2.19% / 3.09% | 80.9% / 59.6% | 8.25% / 11.0% |
-| USB | 73.5% | 2.39% / 2.40% | 58.3% / 59.0% | 9.42% / N/A |
-| CFG | 76.8% | 1.96% / 2.59% | 71.0% / 64.4% | 11.63% / 10.6% |
 
 ## 4. Corporate Runway & Net Debt Snapshot (SEC XBRL)
 | Ticker | Cash ($B) | Debt ($B) | OCF ($B) | Runway (Yrs) |
