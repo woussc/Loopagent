@@ -15,19 +15,21 @@ import requests
 import statsmodels.api as sm
 
 YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1mo&range=5y"
-HEADERS = {
-    "User-Agent": os.getenv(
-        "HTTP_USER_AGENT",
-        "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)",
-    )
-}
+DEFAULT_BROWSER_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def _headers() -> Dict[str, str]:
+    return {"User-Agent": os.getenv("HTTP_USER_AGENT", DEFAULT_BROWSER_UA)}
 
 
 def fetch_monthly_returns(ticker: str, timeout: int = 20) -> Optional[pd.Series]:
     """Fetch 5-year monthly adjusted/close returns (%) via Yahoo Finance v8 JSON endpoint."""
     url = YAHOO_CHART_URL.format(symbol=ticker.upper())
     try:
-        resp = requests.get(url, headers=HEADERS, timeout=timeout)
+        resp = requests.get(url, headers=_headers(), timeout=timeout)
         resp.raise_for_status()
         payload = resp.json()
         res = payload["chart"]["result"][0]
