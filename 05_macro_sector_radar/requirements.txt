@@ -1,0 +1,7 @@
+pandas>=2.2.0
+numpy>=1.26.0
+statsmodels>=0.14.0
+edgartools>=5.0.0
+requests>=2.31.0
+PyYAML>=6.0.1
+pytest>=8.0.0

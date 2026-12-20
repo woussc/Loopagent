@@ -1,0 +1,88 @@
+# 05_macro_sector_radar/config/watchlist.yaml
+# Core locked watchlists (capped at 6-8 names per sector to protect review capacity).
+# Override or append any ticker on demand via CLI `--focus TICKER1,TICKER2`
+# or GitHub Actions `workflow_dispatch` input `focus_tickers`.
+
+thresholds:
+  us10y_bps_move: 15.0        # Flag if US 10Y moves >= 15 bps vs prior snapshot
+  hy_oas_bps_move: 25.0       # Flag if US HY OAS moves >= 25 bps vs prior snapshot
+  usdjpy_pct_move: 3.0        # Flag if USD/JPY moves >= 3.0% vs prior snapshot
+
+macro_series:
+  US10Y:
+    fred_id: DGS10
+    unit: pct
+    description: US 10-Year Treasury Yield
+  US2Y:
+    fred_id: DGS2
+    unit: pct
+    description: US 2-Year Treasury Yield
+  HY_OAS:
+    fred_id: BAMLH0A0HYM2
+    unit: pct
+    description: ICE BofA US High Yield OAS
+  USDJPY:
+    fred_id: DEXJPUS
+    unit: fx
+    description: USD/JPY Spot Exchange Rate
+  DXY_BROAD:
+    fred_id: DTWEXBGS
+    unit: index
+    description: Nominal Broad US Dollar Index
+
+# Strictly contemporaneous regime stress-testing (Decision 5: NO 1M lagging)
+stress_shocks:
+  hawkish_rate_shock:
+    d_us10y_bps: 50.0
+    d_hy_oas_bps: 50.0
+    d_usd_pct: 2.0
+    label: "+50bps 10Y / +50bps HY OAS / +2% USD"
+  credit_widening_shock:
+    d_us10y_bps: -25.0
+    d_hy_oas_bps: 150.0
+    d_usd_pct: 3.0
+    label: "-25bps 10Y / +150bps HY OAS / +3% USD"
+  dovish_easing_shock:
+    d_us10y_bps: -50.0
+    d_hy_oas_bps: -40.0
+    d_usd_pct: -2.5
+    label: "-50bps 10Y / -40bps HY OAS / -2.5% USD"
+
+sectors:
+  ai_energy_grid:
+    parser: corporate
+    tickers:
+      - CEG   # Constellation Energy (nuclear baseload)
+      - VST   # Vistra (power generation)
+      - ETN   # Eaton (grid electrical equipment)
+      - GEV   # GE Vernova (turbines & grid)
+      - VRT   # Vertiv (data center thermal/power)
+      - NEE   # NextEra Energy (regulated + renewables)
+  ai_financials_banks:
+    parser: bank
+    tickers:
+      - JPM   # Money-Center leader
+      - BAC   # Money-Center rate-sensitive
+      - C     # Money-Center restructuring/funding outlier
+      - USB   # Super-Regional
+      - CFG   # Regional
+      - WAL   # Regional high-NII sensitivity
+  ai_biopharma:
+    parser: corporate
+    tickers:
+      - RXRX  # Recursion Pharmaceuticals
+      - SDGR  # Schrodinger
+      - ABCL  # AbCellera
+      - EXAI  # Exscientia / Recursion peer fallback if active
+      - REGN  # Regeneron (profitable anchor)
+      - VRTX  # Vertex (profitable anchor)
+
+stress_etf_proxies:
+  - XBI   # Biotech / AI BioPharma
+  - QQQ   # Mega-cap Tech
+  - XLU   # Utilities / Grid
+  - XLE   # Energy
+  - XLF   # Financials (Broad)
+  - KRE   # Regional Banks
+  - TLT   # Long-Duration Treasuries
+  - HYG   # High Yield Credit
