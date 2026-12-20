@@ -3,7 +3,6 @@
 Usage:
   python -m src.run_pipeline
   python -m src.run_pipeline --focus NVDA,JPM,CEG --dry-run
-  python -m src.run_pipeline --send-email
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ import yaml
 
 from .edgar_bank import parse_bank_tickers
 from .edgar_corporate import parse_corporate_tickers
-from .email_briefing import render_markdown_briefing, send_email_briefing
+from .email_briefing import render_markdown_briefing
 from .macro_ingest import build_macro_snapshot, load_prior_snapshot, save_macro_snapshot
 from .macro_stress import run_contemporaneous_stress
 
@@ -32,7 +31,7 @@ def parse_args() -> argparse.Namespace:
         "--focus",
         type=str,
         default="",
-        help="Comma-separated ad-hoc focus tickers (e.g. 'NVDA,JPM,VST'). Runs alongside or instead of defaults.",
+        help="Comma-separated ad-hoc focus tickers (e.g. 'NVDA,JPM,VST').",
     )
     parser.add_argument(
         "--focus-only",
@@ -40,8 +39,7 @@ def parse_args() -> argparse.Namespace:
         help="When --focus is set, run EDGAR fundamentals & stress tests ONLY on focus tickers.",
     )
     parser.add_argument("--skip-edgar", action="store_true", help="Skip SEC EDGAR parsing (macro + stress only).")
-    parser.add_argument("--send-email", action="store_true", help="Dispatch briefing via SMTP if secrets exist.")
-    parser.add_argument("--dry-run", action="store_true", help="Do not overwrite data/ snapshots or send email.")
+    parser.add_argument("--dry-run", action="store_true", help="Do not overwrite data/ snapshots.")
     return parser.parse_args()
 
 
@@ -95,7 +93,7 @@ def main() -> int:
         if corp_list:
             corp_df = parse_corporate_tickers(corp_list)
 
-    # 4. Render briefing
+    # 4. Render Markdown briefing
     briefing_md = render_markdown_briefing(
         snap=snap,
         stress_df=stress_df,
@@ -116,13 +114,6 @@ def main() -> int:
         (DATA_DIR / "latest_briefing.md").write_text(briefing_md, encoding="utf-8")
 
     print(briefing_md)
-
-    if args.send_email and not args.dry_run:
-        prefix = "[TRIGGER FIRED]" if snap.trigger_fired else "[Radar Update]"
-        focus_suffix = f" ({','.join(focus_tickers)})" if focus_tickers else ""
-        subject = f"{prefix} Loopagent Macro & Sector Radar{focus_suffix}"
-        send_email_briefing(subject, briefing_md)
-
     return 0
 
 
