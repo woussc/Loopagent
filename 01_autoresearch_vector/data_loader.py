@@ -44,6 +44,12 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT_CACHE_DIR = ROOT / "data_cache"
 QUALITY_PATH = ROOT / "results" / "data_quality.json"
 
+# Macro bridge: daily factors published by 05_macro_sector_radar.  The panel
+# handed to candidates carries these lagged one session (see load_macro_panel),
+# so a signal dated t can only use macro prints dated before t.
+MACRO_COLUMNS = ["US10Y", "US2Y", "HY_OAS", "SPREAD_2S10S_BPS", "DXY_BROAD"]
+MACRO_PATH = ROOT.parent / "05_macro_sector_radar" / "data" / "macro_factors.csv"
+
 
 def _cache_name(ticker: str) -> str:
     return ticker.replace("-", "_").replace("=", "_") + "_ohlcv_v2.parquet"
@@ -227,6 +233,42 @@ def align_panel(
     return panels
 
 
+def load_macro_panel(
+    index: pd.Index,
+    path: Path = MACRO_PATH,
+) -> pd.DataFrame:
+    """Return causal macro factors aligned to ``index`` (one-session lag).
+
+    Alignment is ``reindex(index).ffill()`` only -- never backfilled -- then
+    ``shift(1)``, so the row dated t holds the last macro print dated on or
+    before the previous panel session.  A missing file, a missing ``date``
+    column, or any missing factor column yields an all-NaN frame with the
+    same index/columns, which candidates must treat as "no macro signal".
+    """
+    index = pd.DatetimeIndex(index)
+    if index.tz is not None:
+        index = index.tz_localize(None)
+    empty = pd.DataFrame(np.nan, index=index, columns=MACRO_COLUMNS, dtype=float)
+    try:
+        raw = pd.read_csv(path)
+    except (OSError, ValueError):
+        return empty
+    if "date" not in raw.columns or any(col not in raw.columns for col in MACRO_COLUMNS):
+        return empty
+    frame = pd.DataFrame(
+        {
+            col: pd.to_numeric(raw[col], errors="coerce").to_numpy(dtype=float)
+            for col in MACRO_COLUMNS
+        }
+    )
+    frame.index = pd.to_datetime(raw["date"], errors="coerce")
+    frame = frame.loc[frame.index.notna()].sort_index()
+    if frame.index.tz is not None:
+        frame.index = frame.index.tz_localize(None)
+    frame = frame[~frame.index.duplicated(keep="last")]
+    return frame.reindex(index).ffill().shift(1)
+
+
 def load_universe_panel(
     start: str | pd.Timestamp | None = None,
     end: str | pd.Timestamp | None = None,
@@ -236,6 +278,9 @@ def load_universe_panel(
 ) -> dict[str, pd.DataFrame]:
     histories, quality = load_symbol_history(cache_dir=cache_dir, refresh=refresh)
     panel = align_panel(histories, start=start, end=end)
+    # Build macro on the final (start/end-sliced) panel index so its rows
+    # match the OHLCV frames exactly and nothing past ``end`` is attached.
+    panel["macro"] = load_macro_panel(panel["close"].index)
     if write_quality:
         QUALITY_PATH.parent.mkdir(parents=True, exist_ok=True)
         quality["panel"] = {

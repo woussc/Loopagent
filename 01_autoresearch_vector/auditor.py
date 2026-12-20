@@ -37,6 +37,8 @@ def static_audit(path: str | Path = CANDIDATE_PATH) -> dict:
         "2024-12-01",
         "2026-12-01",
         "pd.read_parquet",
+        "pd.read_csv",
+        "macro_factors",
         "yf.download",
     ]
     for token in forbidden:
@@ -49,11 +51,36 @@ def static_audit(path: str | Path = CANDIDATE_PATH) -> dict:
     return {"pass": not reasons, "failure_reasons": reasons, "worker": "hostile_static"}
 
 
-def future_mutation_audit(data: dict[str, pd.DataFrame], cutoff_fraction: float = 0.70) -> dict:
-    """Changing rows after a cutoff must not alter signals at or before it."""
+# Additive post-cutoff shocks for macro factor columns, in each column's own
+# units (percentage points for yields/OAS, bps for the 2s10s spread, index
+# points for the broad dollar).  Unknown macro columns fall back to their
+# own sample standard deviation.
+MACRO_SHOCK_SCALES = {
+    "US10Y": 0.5,
+    "US2Y": 0.5,
+    "HY_OAS": 0.5,
+    "SPREAD_2S10S_BPS": 50.0,
+    "DXY_BROAD": 5.0,
+}
+
+
+def future_mutation_audit(
+    data: dict[str, pd.DataFrame],
+    cutoff_fraction: float = 0.70,
+    candidate=None,
+) -> dict:
+    """Changing rows after a cutoff must not alter signals at or before it.
+
+    ``candidate`` optionally supplies an object with ``generate_signals``
+    (e.g. a freshly rendered template) instead of reloading
+    ``strategy_candidate.py`` from disk.
+    """
     reasons: list[str] = []
+    max_diff: float | None = None
+    nan_mismatch = False
     try:
-        candidate = importlib.reload(strategy_candidate)
+        if candidate is None:
+            candidate = importlib.reload(strategy_candidate)
         baseline = candidate.generate_signals(data)
         close = data["close"]
         pos = max(20, min(len(close) - 2, int(len(close) * cutoff_fraction)))
@@ -66,6 +93,20 @@ def future_mutation_audit(data: dict[str, pd.DataFrame], cutoff_fraction: float 
         for field in ("open", "high", "low", "close"):
             shocked[field].loc[mask, :] = shocked[field].loc[mask, :].to_numpy() * shock
         shocked["volume"].loc[mask, :] = shocked["volume"].loc[mask, :].to_numpy() * 1.37
+        if "macro" in shocked:
+            # Macro factors are inputs too: shock them additively after the
+            # cutoff or a candidate reading future macro prints would pass
+            # this probe unnoticed.  NaN prints are shocked from a zero base
+            # so "future value appears" leakage is also caught.
+            macro = shocked["macro"]
+            for col in macro.columns:
+                scale = MACRO_SHOCK_SCALES.get(str(col))
+                if scale is None:
+                    col_std = float(pd.to_numeric(macro[col], errors="coerce").std())
+                    scale = col_std if np.isfinite(col_std) and col_std > 0.0 else 1.0
+                shocked["macro"].loc[mask, col] = (
+                    pd.to_numeric(macro.loc[mask, col], errors="coerce").fillna(0.0) + scale
+                )
 
         mutated = candidate.generate_signals(shocked)
         before = baseline.loc[:cutoff]
@@ -79,7 +120,13 @@ def future_mutation_audit(data: dict[str, pd.DataFrame], cutoff_fraction: float 
             reasons.append(f"future-mutation leakage probe changed pre-cutoff signals by {max_diff:.3g}")
     except Exception as exc:  # hostile audit must surface, not hide, exceptions
         reasons.append(f"future-mutation probe exception: {type(exc).__name__}: {exc}")
-    return {"pass": not reasons, "failure_reasons": reasons, "worker": "hostile_future_mutation"}
+    return {
+        "pass": not reasons,
+        "failure_reasons": reasons,
+        "worker": "hostile_future_mutation",
+        "max_diff": max_diff,
+        "nan_mismatch": nan_mismatch,
+    }
 
 
 def evaluator_control_audit() -> dict:
