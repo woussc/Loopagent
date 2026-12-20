@@ -2,7 +2,11 @@ name: autoresearch-vector
 
 on:
   push:
+    paths-ignore:
+      - "05_macro_sector_radar/**"
   pull_request:
+    paths-ignore:
+      - "05_macro_sector_radar/**"
 
 jobs:
   headless-smoke:
