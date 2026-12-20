@@ -5,7 +5,7 @@ import os
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 import pandas as pd
 
@@ -104,12 +104,13 @@ def render_markdown_briefing(
 
 
 def send_email_briefing(subject: str, markdown_body: str) -> bool:
-    """Send briefing via SMTP using GitHub Secrets (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, BRIEFING_TO_EMAIL)."""
-    host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-    port = int(os.getenv("SMTP_PORT", "587"))
-    user = os.getenv("SMTP_USER", "")
-    password = os.getenv("SMTP_PASS", "")
-    to_email = os.getenv("BRIEFING_TO_EMAIL", user)
+    """Send briefing via SMTP (non-fatal on error so GitHub snapshot commits never abort)."""
+    host = (os.getenv("SMTP_HOST") or "smtp.gmail.com").strip()
+    port_raw = (os.getenv("SMTP_PORT") or "587").strip()
+    port = int(port_raw) if port_raw.isdigit() else 587
+    user = (os.getenv("SMTP_USER") or "").strip()
+    password = (os.getenv("SMTP_PASS") or "").replace(" ", "").strip()
+    to_email = (os.getenv("BRIEFING_TO_EMAIL") or user).strip()
 
     if not user or not password or not to_email:
         print("SMTP credentials not configured; skipping email dispatch.")
@@ -130,8 +131,21 @@ def send_email_briefing(subject: str, markdown_body: str) -> bool:
     )
     msg.attach(MIMEText(html_body, "html", "utf-8"))
 
-    with smtplib.SMTP(host, port, timeout=30) as server:
-        server.starttls()
-        server.login(user, password)
-        server.sendmail(user, [to_email], msg.as_string())
-    return True
+    try:
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, timeout=30) as server:
+                server.ehlo()
+                server.login(user, password)
+                server.sendmail(user, [to_email], msg.as_string())
+        else:
+            with smtplib.SMTP(host, port, timeout=30) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(user, password)
+                server.sendmail(user, [to_email], msg.as_string())
+        print(f"Briefing email sent to {to_email}.")
+        return True
+    except Exception as exc:
+        print(f"WARNING: Email dispatch failed ({type(exc).__name__}: {exc}). Snapshots will still commit.")
+        return False
