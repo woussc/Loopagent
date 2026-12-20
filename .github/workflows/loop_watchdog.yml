@@ -2,7 +2,11 @@ name: loop-watchdog
 
 on:
   push:
+    paths-ignore:
+      - "05_macro_sector_radar/**"
   pull_request:
+    paths-ignore:
+      - "05_macro_sector_radar/**"
   workflow_dispatch:
     inputs:
       llm_provider:
