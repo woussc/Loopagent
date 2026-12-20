@@ -345,6 +345,26 @@ STRUCTURAL_ARCHETYPES = {
         "float_ranges": {"vol_target": (0.06, 0.16), "max_weight": (0.10, 0.30)},
         "stability": ("vol_window", "rebalance_interval", "vol_target", "max_weight"),
     },
+    "macro_regime_parity": {
+        # Base weights are identical to monthly_parity at the trial-63
+        # incumbent params; vol_target stays fixed at 0.11 in the template
+        # (p.get default, not a mutated param) so the five mutated params
+        # below are the only degrees of freedom.  HY_OAS is NaN before
+        # 2023-12 in the radar CSV (FRED ICE restriction), so the credit
+        # dampener is inert -- risk_scale == 1 -- until enough HY history
+        # accrues; in-sample this archetype therefore equals monthly_parity.
+        "label": "monthly inverse-vol parity with HY OAS credit-stress dampener",
+        "params": {
+            "vol_window": 63,
+            "top_n": 7,
+            "rebalance_interval": 25,
+            "max_weight": 0.18,
+            "credit_dampener_floor": 0.55,
+        },
+        "int_ranges": {"vol_window": (42, 105), "top_n": (5, 10), "rebalance_interval": (15, 35)},
+        "float_ranges": {"max_weight": (0.12, 0.25), "credit_dampener_floor": (0.35, 0.85)},
+        "stability": ("vol_window", "rebalance_interval", "max_weight", "credit_dampener_floor"),
+    },
     "defensive_parity": {
         "label": "vol-targeted defensive parity",
         "params": {
@@ -576,6 +596,85 @@ def generate_signals(data: dict[str, pd.DataFrame], params: dict | None = None) 
         expected_vol = (weights * vol.fillna(0.0)).sum(axis=1)
         leverage = (float(p["vol_target"]) / expected_vol.replace(0.0, np.nan)).clip(0.0, 1.0).fillna(0.0)
         weights = weights.mul(leverage, axis=0)
+        warmup = vol_window + 2
+
+    elif STRUCTURE == "macro_regime_parity":
+        # Base weights identical to monthly_parity.  vol_target is fixed at
+        # the trial-63 incumbent 0.11 via p.get default and is NOT mutated;
+        # the five mutated params are vol_window, top_n, rebalance_interval,
+        # max_weight and credit_dampener_floor.
+        rank = inv_vol.where(eligible).rank(axis=1, ascending=False, method="first")
+        selected = rank <= int(p["top_n"])
+        alpha = inv_vol.where(selected, 0.0).fillna(0.0)
+        weights = _normalize(alpha, float(p["max_weight"]))
+        expected_vol = (weights * vol.fillna(0.0)).sum(axis=1)
+        leverage = (float(p.get("vol_target", 0.11)) / expected_vol.replace(0.0, np.nan)).clip(0.0, 1.0).fillna(0.0)
+        weights = weights.mul(leverage, axis=0)
+
+        # Credit-stress dampener from lagged macro factors (data["macro"] is
+        # already shifted one session by the loader; rolling stats here use
+        # only rows up to each date, so risk_scale is causal per date and
+        # _sparse_monthly then samples it at rebalance rows only).
+        # HY_OAS is NaN before 2023-12 in the radar CSV (FRED ICE
+        # restriction): hy_z is NaN there, risk_scale stays 1.0, and this
+        # branch reproduces monthly_parity exactly until HY history accrues.
+        floor = float(p.get("credit_dampener_floor", 0.55))
+        risk_scale = pd.Series(1.0, index=close.index)
+        macro = data.get("macro")
+        if macro is not None and "HY_OAS" in getattr(macro, "columns", []):
+            hy = pd.to_numeric(macro["HY_OAS"].reindex(close.index), errors="coerce")
+            hy_mean = hy.rolling(126, min_periods=63).mean()
+            hy_std = hy.rolling(126, min_periods=63).std().clip(lower=0.10)
+            hy_z = (hy - hy_mean) / hy_std
+            # 1.0 at hy_z <= 0.75, linear down to floor at hy_z == 2.0.
+            risk_scale = (
+                1.0 - (hy_z - 0.75).clip(lower=0.0) / 1.25 * (1.0 - floor)
+            ).clip(lower=floor, upper=1.0)
+            risk_scale = risk_scale.where(hy_z.notna(), 1.0)
+            if "SPREAD_2S10S_BPS" in macro.columns:
+                spread = pd.to_numeric(
+                    macro["SPREAD_2S10S_BPS"].reindex(close.index), errors="coerce"
+                )
+                inverted = ((spread < 0.0) & (hy_z > 0.25)).fillna(False)
+                risk_scale = risk_scale.where(
+                    ~inverted, (risk_scale * 0.90).clip(lower=floor)
+                )
+            risk_scale = risk_scale.fillna(1.0).clip(lower=floor, upper=1.0)
+
+        defensive_names = [x for x in ("IEF", "TLT", "GLD") if x in close.columns]
+        nondef_names = [c for c in close.columns if c not in defensive_names]
+        base_nondef = weights[nondef_names].sum(axis=1)
+        weights.loc[:, nondef_names] = weights[nondef_names].mul(risk_scale, axis=0)
+        freed = (1.0 - risk_scale) * base_nondef
+
+        # Rotate half the freed weight into IEF/GLD, split evenly and
+        # respecting the max_weight cap and tradability of each receiver;
+        # the other half stays in cash.  Gross therefore never exceeds the
+        # base gross (<= 1); the shared renormalize guard below still runs.
+        receivers = [x for x in ("IEF", "GLD") if x in close.columns]
+        if receivers:
+            headroom = pd.DataFrame(
+                {
+                    c: (float(p["max_weight"]) - weights[c])
+                    .clip(lower=0.0)
+                    .where(active[c], 0.0)
+                    for c in receivers
+                },
+                index=close.index,
+            )
+            alloc_total = np.minimum(freed * 0.5, headroom.sum(axis=1)).clip(lower=0.0)
+            add = pd.DataFrame(0.0, index=close.index, columns=receivers)
+            remaining = alloc_total.copy()
+            for i, c in enumerate(receivers):
+                fair = remaining / (len(receivers) - i)
+                add[c] = np.minimum(fair, headroom[c]).clip(lower=0.0)
+                remaining = (remaining - add[c]).clip(lower=0.0)
+            for c in receivers:
+                extra = np.minimum(remaining, (headroom[c] - add[c]).clip(lower=0.0))
+                add[c] = add[c] + extra
+                remaining = (remaining - extra).clip(lower=0.0)
+            for c in receivers:
+                weights[c] = weights[c] + add[c]
         warmup = vol_window + 2
 
     elif STRUCTURE == "defensive_parity":
