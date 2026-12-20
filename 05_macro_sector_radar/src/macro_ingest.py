@@ -58,7 +58,7 @@ def _fetch_fred_api(series_id: str, api_key: str, timeout: int = 20) -> pd.Serie
         "series_id": series_id,
         "api_key": api_key,
         "file_type": "json",
-        "observation_start": "2018-01-01",
+        "observation_start": "2014-01-01",
     }
     resp = requests.get(FRED_API_URL, params=params, headers=_headers(), timeout=timeout)
     resp.raise_for_status()
