@@ -1,55 +1,55 @@
 {
-  "as_of_utc": "2026-12-27T06:19:04Z",
+  "as_of_utc": "2026-12-30T06:59:54Z",
   "series": {
     "US10Y": {
       "fred_id": "DGS10",
       "source": "FRED_API",
-      "date": "2026-12-22",
-      "value": 5.02,
+      "date": "2026-12-28",
+      "value": 5.04,
       "unit": "pct"
     },
     "US2Y": {
       "fred_id": "DGS2",
       "source": "FRED_API",
-      "date": "2026-12-22",
+      "date": "2026-12-28",
       "value": 4.85,
       "unit": "pct"
     },
     "HY_OAS": {
       "fred_id": "BAMLH0A0HYM2",
       "source": "FRED_API",
-      "date": "2026-12-23",
-      "value": 3.55,
+      "date": "2026-12-28",
+      "value": 3.52,
       "unit": "pct"
     },
     "USDJPY": {
       "fred_id": "DEXJPUS",
       "source": "FRED_API",
-      "date": "2026-12-18",
-      "value": 161.67,
+      "date": "2026-12-24",
+      "value": 161.83,
       "unit": "fx"
     },
     "DXY_BROAD": {
       "fred_id": "DTWEXBGS",
       "source": "FRED_API",
-      "date": "2026-12-18",
-      "value": 125.8799,
+      "date": "2026-12-24",
+      "value": 125.3748,
       "unit": "index"
     },
     "SPREAD_2S10S": {
       "fred_id": "DGS10-DGS2",
       "source": "FRED_API",
-      "date": "2026-12-22",
-      "value": 17.0,
+      "date": "2026-12-28",
+      "value": 19.0,
       "unit": "bps"
     }
   },
   "deltas": {
-    "US10Y": 0.0,
-    "US2Y": -1.0,
-    "HY_OAS": -2.0,
-    "USDJPY": 0.0,
-    "DXY_BROAD": 0.0
+    "US10Y": 2.0,
+    "US2Y": 0.0,
+    "HY_OAS": -3.0,
+    "USDJPY": 0.1,
+    "DXY_BROAD": -0.4
   },
   "breaches": [],
   "trigger_fired": false
